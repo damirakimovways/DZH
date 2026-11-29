@@ -21,7 +21,7 @@
       -webkit-tap-highlight-color: transparent;
     }
     .safe-top {
-      padding-top: calc(env(safe-area-inset-top, 0px) + 14px) !important;
+      padding-top: calc(env(safe-area-inset-top, 0px) + 22px) !important;
     }
     .safe-bottom {
       padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
@@ -72,6 +72,7 @@
     let pendingAlbumMeta = null;
     let calTouchStartX = 0;
     let calTouchStartY = 0;
+    let liveTimerInterval = null;
 
     const zoomState = {
       scale: 1,
@@ -191,7 +192,8 @@
     }
 
     function parseLocalDate(str) {
-      const [y, m, d] = (str || '2024-01-01').split('-').map(Number);
+      const clean = (str || '2024-01-01').slice(0, 10);
+      const [y, m, d] = clean.split('-').map(Number);
       return new Date(y, m - 1, d);
     }
 
@@ -243,8 +245,74 @@
       return Math.round((target - today) / 86400000);
     }
 
+    // --- РАСЧЁТ ТОЧНОГО ВРЕМЕНИ ВМЕСТЕ ДО СЕКУНДЫ ---
+    function calculateTimeTogether(startDateStr) {
+      if (!startDateStr) return null;
+      let start = new Date(startDateStr);
+      if (isNaN(start.getTime())) {
+        const [y, m, d] = startDateStr.slice(0, 10).split('-').map(Number);
+        start = new Date(y, m - 1, d, 0, 0, 0);
+      }
+      const now = new Date();
+      if (now < start) {
+        return { diffMs: 0, totalSeconds: 0, totalHours: 0, totalDays: 0, years: 0, months: 0, days: 0, hours: 0, minutes: 0, seconds: 0, isFuture: true, startDate: start };
+      }
+
+      const diffMs = now - start;
+      const totalSeconds = Math.floor(diffMs / 1000);
+      const totalMinutes = Math.floor(totalSeconds / 60);
+      const totalHours = Math.floor(totalMinutes / 60);
+      const totalDays = Math.floor(totalHours / 24);
+
+      let cur = new Date(start.getTime());
+      let years = 0;
+      while (true) {
+        const next = new Date(cur.getTime());
+        next.setFullYear(next.getFullYear() + 1);
+        if (next <= now) { years++; cur = next; }
+        else break;
+      }
+
+      let months = 0;
+      while (true) {
+        const next = new Date(cur.getTime());
+        next.setMonth(next.getMonth() + 1);
+        if (next <= now) { months++; cur = next; }
+        else break;
+      }
+
+      let days = 0;
+      while (true) {
+        const next = new Date(cur.getTime());
+        next.setDate(next.getDate() + 1);
+        if (next <= now) { days++; cur = next; }
+        else break;
+      }
+
+      const remSec = Math.floor((now - cur) / 1000);
+      const hours = Math.floor(remSec / 3600);
+      const minutes = Math.floor((remSec % 3600) / 60);
+      const seconds = remSec % 60;
+
+      return {
+        years,
+        months,
+        days,
+        hours,
+        minutes,
+        seconds,
+        totalDays,
+        totalHours,
+        totalMinutes,
+        totalSeconds,
+        startDate: start,
+        isFuture: false
+      };
+    }
+
     function daysTogether() {
-      return Math.max(0, -daysDiff(state.settings?.start_date || '2024-05-14'));
+      const res = calculateTimeTogether(state.settings?.start_date || '2024-05-14');
+      return res ? res.totalDays : 0;
     }
 
     function getUserLabel(role) {
@@ -301,6 +369,9 @@
       await loadAllTables();
       subscribeRealtime();
       render();
+
+      if (liveTimerInterval) clearInterval(liveTimerInterval);
+      liveTimerInterval = setInterval(updateLiveTimer, 1000);
     }
 
     async function loadSettings() {
@@ -604,8 +675,8 @@
         const calTitle = showYear ? `${monthNames[state.calMonth]} ${state.calYear}` : monthNames[state.calMonth];
 
         headerHtml = `
-          <header class="sticky top-0 z-20 bg-[#F4F3F6]/95 dark:bg-[#0B0B0F]/95 backdrop-blur-xl px-4 safe-top pb-2 space-y-1">
-            <p class="text-[11px] text-zinc-400 dark:text-zinc-500 tracking-wide truncate">${esc(formatFullRuDate(state.calSelectedDate))}</p>
+          <header class="sticky top-0 z-20 bg-[#F4F3F6] dark:bg-[#0B0B0F] px-4 safe-top pb-2 space-y-1">
+            <p class="text-[11px] text-zinc-500 dark:text-zinc-400 tracking-wide truncate">${esc(formatFullRuDate(state.calSelectedDate))}</p>
             <div class="flex items-center justify-between gap-2">
               <h1 class="text-3xl font-extrabold tracking-tight truncate">${esc(calTitle)}</h1>
               <div class="flex items-center gap-1 shrink-0">
@@ -656,7 +727,7 @@
         }
 
         headerHtml = `
-          <header class="sticky top-0 z-20 bg-[#F4F3F6]/95 dark:bg-[#0B0B0F]/95 backdrop-blur-xl px-4 safe-top pb-3 flex items-center justify-between gap-2">
+          <header class="sticky top-0 z-20 bg-[#F4F3F6] dark:bg-[#0B0B0F] px-4 safe-top pb-3 flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">${headerLeft}</div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${headerPlus}
@@ -719,6 +790,10 @@
 
       state.calAnimClass = '';
 
+      if (state.activeTab === 'tasks') {
+        updateLiveTimer();
+      }
+
       if (state.morePage === 'chat') {
         const box = document.getElementById('chat-messages');
         if (box) box.scrollTop = box.scrollHeight;
@@ -735,20 +810,102 @@
       `;
     }
 
+    // --- ОБНОВЛЕНИЕ ЖИВОГО СЧЁТЧИКА КАЖДУЮ СЕКУНДУ (БЕЗ ПЕРЕРИСОВКИ СТРАНИЦЫ) ---
+    function updateLiveTimer() {
+      if (!document.getElementById('timer-sec')) return;
+      const t = calculateTimeTogether(state.settings?.start_date || '2024-05-14T00:00');
+      if (!t) return;
+
+      const pad = n => String(n).padStart(2, '0');
+      const fmtNum = n => new Intl.NumberFormat('ru-RU').format(n);
+
+      const elSec = document.getElementById('timer-sec');
+      const elMin = document.getElementById('timer-min');
+      const elHour = document.getElementById('timer-hour');
+      const elDays = document.getElementById('timer-days');
+      const elYears = document.getElementById('timer-years');
+      const elTotalSec = document.getElementById('timer-total-sec');
+      const elTotalDays = document.getElementById('timer-total-days');
+
+      if (elSec) elSec.textContent = pad(t.seconds);
+      if (elMin) elMin.textContent = pad(t.minutes);
+      if (elHour) elHour.textContent = pad(t.hours);
+      if (elDays) elDays.textContent = t.years > 0 ? (t.months > 0 ? `${t.months}м ${t.days}д` : `${t.days}д`) : t.totalDays;
+      if (elYears) elYears.textContent = t.years;
+      if (elTotalSec) elTotalSec.textContent = fmtNum(t.totalSeconds);
+      if (elTotalDays) elTotalDays.textContent = fmtNum(t.totalDays);
+    }
+
+    // --- ВКЛАДКА ЗАДАЧИ С ЖИВЫМ ТАЙМЕРОМ ---
     function renderTasks() {
       const open = state.tasks.filter(t => !t.done);
       const done = state.tasks.filter(t => t.done);
+      const t = calculateTimeTogether(state.settings?.start_date || '2024-05-14T00:00');
+      const pad = n => String(n).padStart(2, '0');
+      const fmtNum = n => new Intl.NumberFormat('ru-RU').format(n);
+
       return `
-        <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 flex items-center justify-between">
-          <div>
-            <p class="text-xs text-zinc-500 dark:text-zinc-400">${esc(state.settings.me_name)} & ${esc(state.settings.partner_name)} • Вместе</p>
-            <p class="text-xl font-bold mt-0.5">${daysTogether()} дней 🤍</p>
+        <!-- Живой премиум-счётчик отношений -->
+        <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#F06C6C] animate-pulse"></span>
+              <p class="text-xs font-semibold tracking-wide uppercase text-zinc-500 dark:text-zinc-400 truncate">
+                ${esc(state.settings.me_name)} & ${esc(state.settings.partner_name)} • МЫ ВМЕСТЕ
+              </p>
+            </div>
+            <button onclick="openEditStartDateModal()" class="text-xs text-[#4EA4F6] font-medium hover:underline shrink-0">
+              ✏️ Время
+            </button>
           </div>
-          <button onclick="openAddTaskModal()" class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Задача</button>
+
+          <!-- Сетка живых единиц времени (Секунды меняются каждую секунду!) -->
+          <div class="grid ${t.years > 0 ? 'grid-cols-5' : 'grid-cols-4'} gap-1.5 text-center">
+            ${t.years > 0 ? `
+              <div class="bg-zinc-100/80 dark:bg-[#0B0B0F] border border-black/[0.04] dark:border-white/[0.04] rounded-2xl p-2.5 flex flex-col justify-center">
+                <span id="timer-years" class="text-xl sm:text-2xl font-extrabold font-mono text-zinc-900 dark:text-white">${t.years}</span>
+                <span class="text-[9px] uppercase tracking-wider font-semibold text-zinc-400 mt-0.5">лет</span>
+              </div>
+            ` : ''}
+
+            <div class="bg-zinc-100/80 dark:bg-[#0B0B0F] border border-black/[0.04] dark:border-white/[0.04] rounded-2xl p-2.5 flex flex-col justify-center">
+              <span id="timer-days" class="text-xl sm:text-2xl font-extrabold font-mono text-zinc-900 dark:text-white">
+                ${t.years > 0 ? (t.months > 0 ? `${t.months}м ${t.days}д` : `${t.days}д`) : t.totalDays}
+              </span>
+              <span class="text-[9px] uppercase tracking-wider font-semibold text-zinc-400 mt-0.5">${t.years > 0 ? 'остаток' : 'дней'}</span>
+            </div>
+
+            <div class="bg-zinc-100/80 dark:bg-[#0B0B0F] border border-black/[0.04] dark:border-white/[0.04] rounded-2xl p-2.5 flex flex-col justify-center">
+              <span id="timer-hour" class="text-xl sm:text-2xl font-extrabold font-mono text-zinc-900 dark:text-white">${pad(t.hours)}</span>
+              <span class="text-[9px] uppercase tracking-wider font-semibold text-zinc-400 mt-0.5">часов</span>
+            </div>
+
+            <div class="bg-zinc-100/80 dark:bg-[#0B0B0F] border border-black/[0.04] dark:border-white/[0.04] rounded-2xl p-2.5 flex flex-col justify-center">
+              <span id="timer-min" class="text-xl sm:text-2xl font-extrabold font-mono text-zinc-900 dark:text-white">${pad(t.minutes)}</span>
+              <span class="text-[9px] uppercase tracking-wider font-semibold text-zinc-400 mt-0.5">минут</span>
+            </div>
+
+            <div class="bg-[#F06C6C]/10 border border-[#F06C6C]/20 rounded-2xl p-2.5 flex flex-col justify-center">
+              <span id="timer-sec" class="text-xl sm:text-2xl font-extrabold font-mono text-[#F06C6C]">${pad(t.seconds)}</span>
+              <span class="text-[9px] uppercase tracking-wider font-semibold text-[#F06C6C] mt-0.5">секунд</span>
+            </div>
+          </div>
+
+          <!-- Строка общего отсчёта секунд в реальном времени -->
+          <div class="flex items-center justify-between pt-1 border-t border-black/[0.05] dark:border-white/[0.05] text-[11px] text-zinc-400">
+            <span>Всего: <span id="timer-total-days" class="font-bold text-zinc-800 dark:text-zinc-200">${fmtNum(t.totalDays)}</span> дн.</span>
+            <span>⏱️ <span id="timer-total-sec" class="font-mono font-bold text-zinc-800 dark:text-zinc-200">${fmtNum(t.totalSeconds)}</span> сек.</span>
+          </div>
+        </div>
+
+        <!-- Заголовок задач + кнопка -->
+        <div class="flex items-center justify-between pt-1 px-1">
+          <p class="text-xs font-bold uppercase tracking-wider text-zinc-400">Список задач</p>
+          <button onclick="openAddTaskModal()" class="bg-[#F06C6C] hover:bg-[#e65b5b] text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl transition">+ Новая задача</button>
         </div>
 
         <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl divide-y divide-black/[0.06] dark:divide-white/[0.06]">
-          ${open.map(t => taskRowHtml(t)).join('') || '<p class="p-4 text-xs text-zinc-400 text-center">Задач пока нет</p>'}
+          ${open.map(t => taskRowHtml(t)).join('') || '<p class="p-5 text-xs text-zinc-400 text-center">Все задачи выполнены! Отличный повод отдохнуть ☕️</p>'}
         </div>
 
         ${done.length ? `
@@ -773,6 +930,33 @@
           <button onclick="deleteRow('tasks', ${t.id})" class="text-zinc-400 dark:text-zinc-600 hover:text-rose-500 px-2 text-xs">✕</button>
         </div>
       `;
+    }
+
+    // --- МОДАЛКА ТОЧНОГО ВРЕМЕНИ НАЧАЛА ОТНОШЕНИЙ ---
+    function openEditStartDateModal() {
+      const current = state.settings?.start_date || '2024-05-14T00:00';
+      let d = new Date(current);
+      if (isNaN(d.getTime())) {
+        const [y, m, day] = current.slice(0, 10).split('-').map(Number);
+        d = new Date(y, m - 1, day, 0, 0);
+      }
+      const val = toLocalDateTimeInput(d);
+
+      showModal(`
+        <h3 class="font-bold text-lg mb-2">Начало отношений ❤️</h3>
+        <p class="text-xs text-zinc-400 mb-4">Укажите точную дату и время (час:минуту), чтобы секунды и часы тикали точно:</p>
+        <input id="exact-start-dt" type="datetime-local" value="${esc(val)}" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-4" />
+        <button onclick="saveExactStartDate()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl">Сохранить точное время</button>
+      `);
+    }
+
+    async function saveExactStartDate() {
+      const val = document.getElementById('exact-start-dt')?.value;
+      if (!val) return;
+      closeModal();
+      await sb.from('couple_settings').update({ start_date: val }).eq('id', 1);
+      await loadSettings();
+      render();
     }
 
     // --- ИНТЕРАКТИВНЫЙ СВАЙПАЕМЫЙ КАЛЕНДАРЬ ---
@@ -920,12 +1104,15 @@
           ${selectedEvents.length ? `
             <div class="bg-white dark:bg-[#16161C] border border-[#4EA4F6]/30 rounded-2xl divide-y divide-black/[0.06] dark:divide-white/[0.06]">
               ${selectedEvents.map(d => `
-                <div class="flex items-center justify-between p-3.5">
-                  <div class="flex items-center gap-2.5">
-                    <span class="w-2 h-2 rounded-full bg-[#F06C6C]"></span>
-                    <p class="text-sm font-medium">${esc(d.title)}</p>
+                <div onclick="openEditDateModal(${d.id})" class="cursor-pointer flex items-center justify-between p-3.5 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-2 h-2 rounded-full bg-[#F06C6C] shrink-0"></span>
+                    <p class="text-sm font-medium truncate">${esc(d.title)}</p>
                   </div>
-                  <button onclick="deleteRow('dates', ${d.id})" class="text-zinc-400 hover:text-rose-500 text-xs px-1">✕</button>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-xs text-zinc-400">✏️</span>
+                    <button onclick="event.stopPropagation();deleteRow('dates', ${d.id})" class="text-zinc-400 hover:text-rose-500 text-xs px-1">✕</button>
+                  </div>
                 </div>
               `).join('')}
             </div>
@@ -937,13 +1124,16 @@
           ${bottomEvents.length ? `
             <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl divide-y divide-black/[0.06] dark:divide-white/[0.06]">
               ${bottomEvents.map(d => `
-                <div class="flex items-center justify-between p-3.5">
-                  <div><p class="text-sm font-medium">${esc(d.title)}</p><p class="text-[11px] text-zinc-400 mt-0.5">${d.date.split('-').reverse().join('.')}</p></div>
-                  <div class="flex items-center gap-2">
+                <div onclick="openEditDateModal(${d.id})" class="cursor-pointer flex items-center justify-between p-3.5 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition">
+                  <div class="min-w-0 pr-2">
+                    <p class="text-sm font-medium truncate">${esc(d.title)}</p>
+                    <p class="text-[11px] text-zinc-400 mt-0.5">${d.date.split('-').reverse().join('.')}</p>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
                     <span class="text-xs font-semibold px-2.5 py-1 rounded-lg ${d.left >= 0 ? 'bg-[#F06C6C]/15 text-[#F06C6C]' : 'bg-black/5 dark:bg-white/5 text-zinc-400'}">
                       ${d.left === 0 ? 'Сегодня' : d.left > 0 ? `через ${d.left} дн.` : `${Math.abs(d.left)} дн. назад`}
                     </span>
-                    <button onclick="deleteRow('dates', ${d.id})" class="text-zinc-400 text-xs px-1">✕</button>
+                    <button onclick="event.stopPropagation();deleteRow('dates', ${d.id})" class="text-zinc-400 hover:text-rose-500 text-xs px-1">✕</button>
                   </div>
                 </div>
               `).join('')}
@@ -1052,7 +1242,7 @@
 
     function renderChat() {
       return `
-        <div class="flex flex-col h-[calc(100dvh-165px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))]">
+        <div class="flex flex-col h-[calc(100dvh-175px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))]">
           <div id="chat-messages" class="flex-1 overflow-y-auto space-y-2.5 pr-1 pb-3 hide-scrollbar">
             ${state.messages.map(m => {
               const isMine = m.by_role === myRole;
@@ -1127,7 +1317,6 @@
       });
     }
 
-    // --- EXIF-АНАЛИЗ ФОТО (ДАТА СЪЁМКИ, КАМЕРА, GPS, РАЗРЕШЕНИЕ) ---
     async function extractPhotoMetadata(file) {
       const meta = {
         takenIso: null,
@@ -1187,7 +1376,6 @@
       return meta;
     }
 
-    // --- АЛЬБОМ И ГАЛЕРЕЯ С ПЛАВНЫМ СВАЙПОМ + ЗУМОМ + EXIF ---
     function renderAlbum() {
       return `
         <div class="flex items-center justify-between">
@@ -1332,7 +1520,6 @@
 
         let ins = await sb.from('album').insert(payload);
         if (ins.error) {
-          // Если колонки taken_at/meta ещё не добавлены в Supabase — сохраняем без них
           delete payload.taken_at;
           delete payload.meta;
           await sb.from('album').insert(payload);
@@ -1345,7 +1532,6 @@
       });
     }
 
-    // --- ЛОГИКА ЗУМА И ПЛАВНОГО СВАЙПА ГАЛЕРЕИ ---
     function resetZoom(animate = false) {
       zoomState.scale = 1;
       zoomState.x = 0;
@@ -2312,6 +2498,14 @@
 
     function openSettings() {
       const s = state.settings;
+      const current = s.start_date || '2024-05-14T00:00';
+      let d = new Date(current);
+      if (isNaN(d.getTime())) {
+        const [y, m, day] = current.slice(0, 10).split('-').map(Number);
+        d = new Date(y, m - 1, day, 0, 0);
+      }
+      const val = toLocalDateTimeInput(d);
+
       showModal(`
         <h3 class="font-bold text-lg mb-4">Настройки пары</h3>
         <div class="space-y-3 text-sm">
@@ -2324,18 +2518,19 @@
           </div>
           <div><label class="text-xs text-zinc-400">Имя (синий)</label><input id="set-me" value="${esc(s.me_name)}" class="w-full mt-1 bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2" /></div>
           <div><label class="text-xs text-zinc-400">Имя (коралловый)</label><input id="set-partner" value="${esc(s.partner_name)}" class="w-full mt-1 bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2" /></div>
-          <div><label class="text-xs text-zinc-400">Дата начала отношений</label><input id="set-date" type="date" value="${esc(s.start_date)}" class="w-full mt-1 bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2" /></div>
+          <div><label class="text-xs text-zinc-400">Точная дата и время начала отношений</label><input id="set-date" type="datetime-local" value="${esc(val)}" class="w-full mt-1 bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2" /></div>
           <div><label class="text-xs text-zinc-400">PIN для Файлов</label><input id="set-pin" value="${esc(s.files_pin)}" class="w-full mt-1 bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2 font-mono" /></div>
           <button onclick="saveSettings()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl mt-2">Сохранить</button>
           <button onclick="logout()" class="w-full text-xs text-rose-500 py-2">Выйти из аккаунта</button>
         </div>
       `);
     }
+
     async function saveSettings() {
       await sb.from('couple_settings').update({
         me_name: document.getElementById('set-me').value.trim() || 'Я',
         partner_name: document.getElementById('set-partner').value.trim() || 'Она',
-        start_date: document.getElementById('set-date').value || '2024-05-14',
+        start_date: document.getElementById('set-date').value || '2024-05-14T00:00',
         files_pin: document.getElementById('set-pin').value.trim() || '0000'
       }).eq('id', 1);
       await loadSettings(); closeModal(); render();
@@ -2364,6 +2559,31 @@
       state.calYear = d.getFullYear();
       state.calMonth = d.getMonth();
       await sb.from('dates').insert({ title, date });
+      await reloadTable('dates');
+    }
+
+    function openEditDateModal(id) {
+      const d = state.dates.find(x => x.id === id);
+      if (!d) return;
+      showModal(`
+        <h3 class="font-bold text-lg mb-3">Изменить событие</h3>
+        <input id="ed-t" value="${esc(d.title)}" placeholder="Название события" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-2.5"/>
+        <input id="ed-v" type="date" value="${esc(d.date)}" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3"/>
+        <button onclick="updateDate(${d.id})" class="w-full bg-[#4EA4F6] text-white font-semibold py-2.5 rounded-xl">Сохранить изменения</button>
+        <button onclick="closeModal();deleteRow('dates', ${d.id})" class="w-full text-xs text-rose-500 py-2.5 mt-1">Удалить событие</button>
+      `);
+    }
+
+    async function updateDate(id) {
+      const title = document.getElementById('ed-t').value.trim();
+      const date = document.getElementById('ed-v').value;
+      if (!title || !date) return;
+      closeModal();
+      state.calSelectedDate = date;
+      const d = parseLocalDate(date);
+      state.calYear = d.getFullYear();
+      state.calMonth = d.getMonth();
+      await sb.from('dates').update({ title, date }).eq('id', id);
       await reloadTable('dates');
     }
 
@@ -2407,3 +2627,4 @@
   </script>
 </body>
 </html>
+
