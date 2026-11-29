@@ -40,6 +40,10 @@
 
   <div id="root"></div>
 
+  <!-- Полноэкранная галерея Альбома -->
+  <div id="gallery-overlay" class="hidden fixed inset-0 z-50 bg-black flex flex-col text-white"></div>
+
+  <!-- Модальное окно -->
   <div id="modal-backdrop" class="hidden fixed inset-0 z-50 bg-black/60 dark:bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeModal()">
     <div id="modal-box" class="bg-white dark:bg-[#18181F] border border-black/[0.08] dark:border-white/10 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 safe-bottom shadow-2xl max-h-[88vh] overflow-y-auto animate-pop" onclick="event.stopPropagation()">
       <div class="w-10 h-1 bg-zinc-300 dark:bg-white/15 rounded-full mx-auto mb-4 sm:hidden"></div>
@@ -52,6 +56,7 @@
     let session = null;
     let myRole = null;
     const driveImageCache = {};
+    let touchStartX = 0;
 
     const state = {
       theme: localStorage.getItem('youme_theme') || 'dark',
@@ -64,6 +69,9 @@
       uploading: false,
       uploadPct: 0,
       uploadLabel: 'Загрузка...',
+      galleryPhotoId: null,
+      editingCaption: false,
+      draftComment: '',
       settings: null,
       tasks: [],
       dates: [],
@@ -108,8 +116,7 @@
     ];
 
     function applyTheme() {
-      const isDark = state.theme === 'dark';
-      document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.classList.toggle('dark', state.theme === 'dark');
     }
 
     function toggleTheme() {
@@ -249,6 +256,9 @@
       if (data) {
         state[tableName] = data;
         render();
+        if (tableName === 'album' && state.galleryPhotoId !== null) {
+          renderGallery();
+        }
       }
     }
 
@@ -378,7 +388,7 @@
 
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) {
-            currentPct = 10 + Math.round((e.loaded / e.total) * 55); // 10% -> 65%
+            currentPct = 10 + Math.round((e.loaded / e.total) * 55);
             setUploadProgress(currentPct, 'Отправка фото...');
           }
         };
@@ -398,7 +408,7 @@
           try {
             resolve(JSON.parse(xhr.responseText));
           } catch {
-            resolve({ ok: false, error: 'Ошибка ответа сервера' });
+            resolve({ ok: false, error: `Сервер (${xhr.status}): ${(xhr.responseText || '').slice(0, 140)}` });
           }
         };
 
@@ -828,6 +838,7 @@
       });
     }
 
+    // --- АЛЬБОМ И ПОЛНОЭКРАННАЯ ГАЛЕРЕЯ ---
     function renderAlbum() {
       return `
         <div class="flex items-center justify-between">
@@ -838,15 +849,25 @@
           </label>
         </div>
         <div class="grid grid-cols-2 gap-2.5">
-          ${state.album.map(item => `
-            <div onclick="openAlbumViewer(${item.id})" class="cursor-pointer rounded-2xl overflow-hidden bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] aspect-square relative">
-              ${driveImgTag(item.img_url, item.drive_file_id, 'w-full h-full object-cover')}
-              <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-2.5">
-                <p class="text-xs font-semibold text-white truncate">${esc(item.caption)}</p>
-                <p class="text-[10px] text-zinc-300">${esc(item.date_label)}</p>
+          ${state.album.map(item => {
+            const likesCount = (item.likes || []).length;
+            const commentsCount = (item.comments || []).length;
+            return `
+              <div onclick="openGallery(${item.id})" class="cursor-pointer rounded-2xl overflow-hidden bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] aspect-square relative">
+                ${driveImgTag(item.img_url, item.drive_file_id, 'w-full h-full object-cover')}
+                ${(likesCount || commentsCount) ? `
+                  <div class="absolute top-2 right-2 flex items-center gap-1.5 bg-black/55 backdrop-blur-md px-2 py-0.5 rounded-full text-[10px] text-white font-medium">
+                    ${likesCount ? `<span>❤️ ${likesCount}</span>` : ''}
+                    ${commentsCount ? `<span>💬 ${commentsCount}</span>` : ''}
+                  </div>
+                ` : ''}
+                <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5">
+                  <p class="text-xs font-semibold text-white truncate">${esc(item.caption)}</p>
+                  <p class="text-[10px] text-zinc-300">${esc(item.date_label)}</p>
+                </div>
               </div>
-            </div>
-          `).join('') || '<p class="col-span-2 text-center text-xs text-zinc-400 py-10">Добавьте ваше первое фото в альбом 📷</p>'}
+            `;
+          }).join('') || '<p class="col-span-2 text-center text-xs text-zinc-400 py-10">Добавьте ваше первое фото в альбом 📷</p>'}
         </div>
       `;
     }
@@ -896,34 +917,255 @@
       setUploadProgress(96, 'Добавляем в альбом...');
       const now = new Date();
       const date_label = `${String(now.getDate()).padStart(2,'0')}.${String(now.getMonth()+1).padStart(2,'0')}.${now.getFullYear()}`;
-      await sb.from('album').insert({ caption, date_label, drive_file_id: res.fileId, img_url: res.viewUrl });
+      await sb.from('album').insert({
+        caption,
+        date_label,
+        drive_file_id: res.fileId,
+        img_url: res.viewUrl,
+        author: myRole,
+        likes: [],
+        comments: []
+      });
       setUploadProgress(100, 'Готово!');
       await new Promise(r => setTimeout(r, 350));
       state.uploading = false;
       await reloadTable('album');
     }
 
-    function openAlbumViewer(id) {
-      const item = state.album.find(a => a.id === id);
-      if (!item) return;
-      showModal(`
-        <div class="space-y-3">
-          ${driveImgTag(item.img_url, item.drive_file_id, 'w-full max-h-80 object-contain rounded-2xl bg-black')}
-          <div class="flex items-center justify-between">
-            <div><p class="font-bold text-base">${esc(item.caption)}</p><p class="text-xs text-zinc-400">${esc(item.date_label)}</p></div>
-            <button onclick="deleteAlbumPhoto(${item.id}, '${esc(item.drive_file_id || '')}')" class="text-xs text-rose-500 bg-rose-500/10 px-3 py-1.5 rounded-xl">Удалить</button>
+    function openGallery(id) {
+      state.galleryPhotoId = id;
+      state.editingCaption = false;
+      state.draftComment = '';
+      renderGallery();
+    }
+
+    function closeGallery() {
+      state.galleryPhotoId = null;
+      state.editingCaption = false;
+      state.draftComment = '';
+      document.getElementById('gallery-overlay').classList.add('hidden');
+    }
+
+    function galleryStep(dir) {
+      if (!state.album.length) return;
+      const idx = state.album.findIndex(a => a.id === state.galleryPhotoId);
+      if (idx === -1) return;
+      const nextIdx = (idx + dir + state.album.length) % state.album.length;
+      state.galleryPhotoId = state.album[nextIdx].id;
+      state.editingCaption = false;
+      state.draftComment = '';
+      renderGallery();
+    }
+
+    function handleGalleryTouchStart(e) {
+      touchStartX = e.changedTouches[0].screenX;
+    }
+
+    function handleGalleryTouchEnd(e) {
+      const dx = e.changedTouches[0].screenX - touchStartX;
+      if (dx > 55) galleryStep(-1);
+      else if (dx < -55) galleryStep(1);
+    }
+
+    function renderGallery() {
+      const overlay = document.getElementById('gallery-overlay');
+      const idx = state.album.findIndex(a => a.id === state.galleryPhotoId);
+      if (idx === -1) {
+        closeGallery();
+        return;
+      }
+
+      const item = state.album[idx];
+      const likes = item.likes || [];
+      const comments = item.comments || [];
+      const iLiked = likes.includes(myRole);
+      const authorLabel = item.author ? getUserLabel(item.author) : '';
+
+      const prevCommentInput = document.getElementById('gallery-comment-input');
+      if (prevCommentInput) state.draftComment = prevCommentInput.value;
+
+      overlay.classList.remove('hidden');
+      overlay.innerHTML = `
+        <!-- Верхняя панель галереи -->
+        <div class="px-4 safe-top pb-3 flex items-center justify-between bg-gradient-to-b from-black/90 to-black/40 shrink-0">
+          <button onclick="closeGallery()" class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-white text-base">✕</button>
+
+          <div class="text-center">
+            <p class="text-xs font-semibold tracking-wide">${idx + 1} / ${state.album.length}</p>
+            <p class="text-[10px] text-zinc-400">${authorLabel ? `Загрузил(а): ${esc(authorLabel)} • ` : ''}${esc(item.date_label)}</p>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="gallery-save-btn" onclick="downloadAlbumPhoto(${item.id})" class="bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full text-xs font-semibold text-white">⬇ Сохранить</button>
+            <button onclick="deleteAlbumPhoto(${item.id}, '${esc(item.drive_file_id || '')}')" class="w-9 h-9 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center text-sm" title="Удалить">🗑</button>
           </div>
         </div>
-      `);
+
+        <!-- Фото с поддержкой свайпа -->
+        <div class="flex-1 relative flex items-center justify-center overflow-hidden bg-black px-2" ontouchstart="handleGalleryTouchStart(event)" ontouchend="handleGalleryTouchEnd(event)">
+          ${state.album.length > 1 ? `
+            <button onclick="galleryStep(-1)" class="hidden sm:flex absolute left-3 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 items-center justify-center text-xl">‹</button>
+            <button onclick="galleryStep(1)" class="hidden sm:flex absolute right-3 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 items-center justify-center text-xl">›</button>
+          ` : ''}
+          ${driveImgTag(item.img_url, item.drive_file_id, 'max-h-full max-w-full object-contain select-none')}
+        </div>
+
+        <!-- Нижняя панель: Лайки, Описание, Комментарии -->
+        <div class="bg-[#121217]/95 border-t border-white/10 px-4 pt-3 safe-bottom shrink-0 flex flex-col max-h-[44vh]">
+          <!-- Лайки и кнопка редактирования подписи -->
+          <div class="flex items-center justify-between gap-2 pb-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button onclick="toggleAlbumLike(${item.id})" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition ${iLiked ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' : 'bg-white/10 text-zinc-200'}">
+                <span>${iLiked ? '❤️' : '🤍'}</span>
+                <span>${likes.length}</span>
+              </button>
+              ${likes.length ? `<span class="text-[11px] text-zinc-400 truncate">Нравится: ${likes.map(r => esc(getUserLabel(r))).join(', ')}</span>` : ''}
+            </div>
+
+            <button onclick="toggleEditCaption()" class="text-xs text-[#4EA4F6] font-medium shrink-0 px-2 py-1">
+              ${state.editingCaption ? 'Отмена' : '✏️ Описание'}
+            </button>
+          </div>
+
+          <!-- Описание (или редактор описания) -->
+          ${state.editingCaption ? `
+            <div class="flex items-center gap-2 pb-2.5">
+              <input id="gallery-caption-input" value="${esc(item.caption)}" onkeydown="if(event.key==='Enter') saveAlbumCaption(${item.id})" placeholder="Новое описание..." class="flex-1 bg-[#1C1C24] border border-white/15 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:border-[#4EA4F6]" />
+              <button onclick="saveAlbumCaption(${item.id})" class="bg-[#4EA4F6] text-white text-xs font-semibold px-3 py-2 rounded-xl">Ок</button>
+            </div>
+          ` : `
+            <p class="text-sm font-medium text-white pb-2">${esc(item.caption)}</p>
+          `}
+
+          <!-- Комментарии -->
+          <div class="flex-1 overflow-y-auto space-y-1.5 py-1.5 border-t border-white/[0.07] max-h-28 hide-scrollbar">
+            ${comments.map(c => `
+              <div class="flex items-start justify-between gap-2 text-xs">
+                <p class="leading-snug text-zinc-200">
+                  <span class="font-semibold ${c.by === 'me' ? 'text-[#4EA4F6]' : 'text-[#F06C6C]'}">${esc(getUserLabel(c.by))}:</span>
+                  ${esc(c.text)}
+                  <span class="text-[10px] text-zinc-500 ml-1">${esc(c.time)}</span>
+                </p>
+                ${c.by === myRole ? `<button onclick="deleteAlbumComment(${item.id}, ${c.id})" class="text-zinc-500 hover:text-rose-400 px-1 shrink-0">✕</button>` : ''}
+              </div>
+            `).join('') || '<p class="text-[11px] text-zinc-500">Комментариев пока нет</p>'}
+          </div>
+
+          <!-- Поле ввода комментария -->
+          <div class="pt-2 flex items-center gap-2">
+            <input id="gallery-comment-input" value="${esc(state.draftComment)}" onkeydown="if(event.key==='Enter') addAlbumComment(${item.id})" placeholder="Написать комментарий..." class="flex-1 bg-[#1C1C24] border border-white/10 rounded-full px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#4EA4F6]" />
+            <button onclick="addAlbumComment(${item.id})" class="w-8 h-8 rounded-full bg-[#F06C6C] text-white flex items-center justify-center font-bold text-sm shrink-0">↑</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function toggleEditCaption() {
+      state.editingCaption = !state.editingCaption;
+      renderGallery();
+      if (state.editingCaption) {
+        const inp = document.getElementById('gallery-caption-input');
+        if (inp) inp.focus();
+      }
+    }
+
+    async function saveAlbumCaption(id) {
+      const inp = document.getElementById('gallery-caption-input');
+      const newCaption = inp ? inp.value.trim() : '';
+      if (!newCaption) return;
+      state.editingCaption = false;
+      await sb.from('album').update({ caption: newCaption }).eq('id', id);
+      await reloadTable('album');
+    }
+
+    async function toggleAlbumLike(id) {
+      const item = state.album.find(a => a.id === id);
+      if (!item) return;
+      const likes = item.likes || [];
+      const nextLikes = likes.includes(myRole)
+        ? likes.filter(r => r !== myRole)
+        : [...likes, myRole];
+      await sb.from('album').update({ likes: nextLikes }).eq('id', id);
+      await reloadTable('album');
+    }
+
+    async function addAlbumComment(id) {
+      const inp = document.getElementById('gallery-comment-input');
+      const text = inp ? inp.value.trim() : '';
+      const item = state.album.find(a => a.id === id);
+      if (!text || !item) return;
+      state.draftComment = '';
+      if (inp) inp.value = '';
+      const now = new Date();
+      const time = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+      const nextComments = [...(item.comments || []), { id: Date.now(), by: myRole, text, time }];
+      await sb.from('album').update({ comments: nextComments }).eq('id', id);
+      await reloadTable('album');
+    }
+
+    async function deleteAlbumComment(photoId, commentId) {
+      const item = state.album.find(a => a.id === photoId);
+      if (!item) return;
+      const nextComments = (item.comments || []).filter(c => c.id !== commentId);
+      await sb.from('album').update({ comments: nextComments }).eq('id', photoId);
+      await reloadTable('album');
+    }
+
+    async function downloadAlbumPhoto(id) {
+      const item = state.album.find(a => a.id === id);
+      if (!item) return;
+      const btn = document.getElementById('gallery-save-btn');
+      if (btn) btn.textContent = 'Загрузка...';
+
+      try {
+        let dataUrl = item.drive_file_id ? driveImageCache[item.drive_file_id] : null;
+        if (!dataUrl && item.drive_file_id) {
+          const res = await driveApi({ action: 'getFile', fileId: item.drive_file_id });
+          if (res.ok && res.dataUrl) {
+            dataUrl = res.dataUrl;
+            driveImageCache[item.drive_file_id] = dataUrl;
+          }
+        }
+        if (!dataUrl) {
+          alert('Не удалось скачать фото с Google Диска');
+          return;
+        }
+
+        const blob = await (await fetch(dataUrl)).blob();
+        const fileName = `youme_${item.id}.jpg`;
+        const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: item.caption || 'Фото You&Me' });
+        } else {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          alert('Ошибка сохранения: ' + err.message);
+        }
+      } finally {
+        const currentBtn = document.getElementById('gallery-save-btn');
+        if (currentBtn) currentBtn.textContent = '⬇ Сохранить';
+      }
     }
 
     async function deleteAlbumPhoto(id, fileId) {
-      closeModal();
+      if (!confirm('Удалить это фото из альбома?')) return;
+      closeGallery();
       if (fileId) driveApi({ action: 'delete', fileId });
       await sb.from('album').delete().eq('id', id);
       await reloadTable('album');
     }
 
+    // --- ФАЙЛЫ ---
     function renderFiles() {
       if (!state.filesUnlocked) {
         return `
