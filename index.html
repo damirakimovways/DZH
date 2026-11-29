@@ -11,6 +11,7 @@
   <title>You&Me — Только для двоих</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
   <script>
     tailwind.config = { darkMode: 'class' };
   </script>
@@ -33,7 +34,17 @@
       from { opacity: 0; transform: scale(0.96); }
       to { opacity: 1; transform: scale(1); }
     }
+    @keyframes slideInRight {
+      from { opacity: 0.35; transform: translate3d(38px, 0, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    @keyframes slideInLeft {
+      from { opacity: 0.35; transform: translate3d(-38px, 0, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
     .animate-pop { animation: popIn 0.16s ease-out; }
+    .animate-slide-right { animation: slideInRight 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+    .animate-slide-left { animation: slideInLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
   </style>
 </head>
 <body class="bg-[#F4F3F6] dark:bg-[#09090C] text-zinc-900 dark:text-[#F4F4F6] antialiased transition-colors duration-200">
@@ -58,6 +69,9 @@
     const driveImageCache = {};
     let pendingAlbumFile = null;
     let pendingAlbumPreviewUrl = null;
+    let pendingAlbumMeta = null;
+    let calTouchStartX = 0;
+    let calTouchStartY = 0;
 
     const zoomState = {
       scale: 1,
@@ -71,9 +85,18 @@
       isPinching: false,
       lastTap: 0,
       swipeStartX: 0,
+      swipeDragX: 0,
+      isSwiping: false,
+      isAnimating: false,
       moved: false
     };
 
+    function getTodayIso() {
+      const n = new Date();
+      return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+    }
+
+    const nowInit = new Date();
     const state = {
       theme: localStorage.getItem('youme_theme') || 'dark',
       fullResUpload: localStorage.getItem('youme_full_res') !== 'false',
@@ -87,10 +110,16 @@
       uploadPct: 0,
       uploadLabel: 'Загрузка...',
       galleryPhotoId: null,
+      gallerySlideFrom: '',
       galleryCommentsOpen: false,
       editingCaption: false,
       draftComment: '',
       galleryToast: '',
+      calMode: 'overview',
+      calYear: nowInit.getFullYear(),
+      calMonth: nowInit.getMonth(),
+      calSelectedDate: getTodayIso(),
+      calAnimClass: '',
       settings: null,
       tasks: [],
       dates: [],
@@ -166,6 +195,47 @@
       return new Date(y, m - 1, d);
     }
 
+    function toIsoDate(d) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function toLocalDateTimeInput(d) {
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function formatTakenLabel(d) {
+      const nowYear = new Date().getFullYear();
+      const datePart = d.toLocaleDateString('ru-RU', {
+        day: 'numeric',
+        month: 'long',
+        ...(d.getFullYear() !== nowYear ? { year: 'numeric' } : {})
+      });
+      const pad = n => String(n).padStart(2, '0');
+      return `${datePart} в ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function buildDriveFileName(d, caption, ext) {
+      const pad = n => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
+      const safeCap = (caption || 'photo')
+        .replace(/[\\/:*?"<>|]/g, '')
+        .trim()
+        .slice(0, 32)
+        .replace(/\s+/g, '_');
+      return `${stamp}_${safeCap || 'photo'}.${ext}`;
+    }
+
+    function formatFullRuDate(iso) {
+      const d = parseLocalDate(iso);
+      return d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    function formatShortRuDate(iso) {
+      const d = parseLocalDate(iso);
+      return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+    }
+
     function daysDiff(str) {
       const target = parseLocalDate(str);
       const now = new Date();
@@ -239,6 +309,14 @@
       state.settings = data;
     }
 
+    async function fetchAlbumSorted() {
+      let res = await sb.from('album').select('*').order('taken_at', { ascending: false }).order('created_at', { ascending: false });
+      if (res.error) {
+        res = await sb.from('album').select('*').order('created_at', { ascending: false });
+      }
+      return res;
+    }
+
     async function loadAllTables() {
       const [tasks, dates, lists, wishes, messages, album, files, plans, cards, polls, capsules] = await Promise.all([
         sb.from('tasks').select('*').order('created_at', { ascending: false }),
@@ -246,7 +324,7 @@
         sb.from('lists').select('*').order('created_at', { ascending: false }),
         sb.from('wishes').select('*').order('created_at', { ascending: false }),
         sb.from('messages').select('*').order('created_at', { ascending: true }),
-        sb.from('album').select('*').order('created_at', { ascending: false }),
+        fetchAlbumSorted(),
         sb.from('files').select('*').order('created_at', { ascending: false }),
         sb.from('plans').select('*').order('created_at', { ascending: true }),
         sb.from('cards').select('*').order('created_at', { ascending: true }),
@@ -269,16 +347,21 @@
 
     async function reloadTable(tableName) {
       if (tableName === 'couple_settings') { await loadSettings(); render(); return; }
-      const orderMap = {
-        tasks: ['created_at', false], dates: ['date', true], lists: ['created_at', false],
-        wishes: ['created_at', false], messages: ['created_at', true], album: ['created_at', false],
-        files: ['created_at', false], plans: ['created_at', true], cards: ['created_at', true],
-        polls: ['created_at', false], capsules: ['created_at', false]
-      };
-      const [col, asc] = orderMap[tableName] || ['created_at', false];
-      const { data } = await sb.from(tableName).select('*').order(col, { ascending: asc });
-      if (data) {
-        state[tableName] = data;
+      let res;
+      if (tableName === 'album') {
+        res = await fetchAlbumSorted();
+      } else {
+        const orderMap = {
+          tasks: ['created_at', false], dates: ['date', true], lists: ['created_at', false],
+          wishes: ['created_at', false], messages: ['created_at', true],
+          files: ['created_at', false], plans: ['created_at', true], cards: ['created_at', true],
+          polls: ['created_at', false], capsules: ['created_at', false]
+        };
+        const [col, asc] = orderMap[tableName] || ['created_at', false];
+        res = await sb.from(tableName).select('*').order(col, { ascending: asc });
+      }
+      if (res.data) {
+        state[tableName] = res.data;
         render();
         if (tableName === 'album' && state.galleryPhotoId !== null) {
           renderGallery();
@@ -385,7 +468,6 @@
       await bootstrapAuthorized();
     }
 
-    // --- GOOGLE DRIVE API + ПРОГРЕСС В ПРОЦЕНТАХ ---
     function setUploadProgress(pct, label) {
       state.uploadPct = pct;
       if (label) state.uploadLabel = label;
@@ -509,44 +591,71 @@
         games: 'Игры', capsule: 'Капсула времени', polls: 'Голосование'
       };
 
-      let headerLeft = '';
-      let headerPlus = '';
-
-      if (state.activeTab === 'lists' && state.activeListId !== null) {
-        const list = state.lists.find(l => l.id === state.activeListId);
-        headerLeft = `
-          <button onclick="closeListDetail()" class="flex items-center gap-1 text-[#4EA4F6] text-sm font-medium pr-1">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-            <span>Списки</span>
-          </button>
-          <h1 class="text-base font-bold tracking-tight truncate">${esc(list?.title || '')}</h1>`;
-        headerPlus = `<button onclick="openAddListItemModal(${state.activeListId})" class="w-8 h-8 rounded-full bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] flex items-center justify-center text-lg leading-none">+</button>`;
-      } else if (state.activeTab === 'more' && state.morePage) {
-        headerLeft = `
-          <button onclick="${state.activeGame ? 'closeGame()' : 'openMorePage(null)'}" class="flex items-center gap-1 text-[#4EA4F6] text-sm font-medium pr-1">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-            <span>${state.activeGame ? 'Игры' : 'Ещё'}</span>
-          </button>
-          <h1 class="text-lg font-bold tracking-tight truncate">${moreTitles[state.morePage]}</h1>`;
-      } else {
-        headerLeft = `<h1 class="text-3xl font-extrabold tracking-tight">${titles[state.activeTab]}</h1>`;
-        if (state.activeTab === 'lists') headerPlus = `<button onclick="openAddListModal()" class="w-8 h-8 rounded-full bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] flex items-center justify-center text-lg leading-none">+</button>`;
-        else if (state.activeTab === 'tasks') headerPlus = `<button onclick="openAddTaskModal()" class="w-8 h-8 rounded-full bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] flex items-center justify-center text-lg leading-none">+</button>`;
-        else if (state.activeTab === 'calendar') headerPlus = `<button onclick="openAddDateModal()" class="w-8 h-8 rounded-full bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] flex items-center justify-center text-lg leading-none">+</button>`;
-      }
-
       const themeSvg = state.theme === 'dark'
         ? `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>`
         : `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>`;
 
-      let bodyHtml = '';
-      if (state.activeTab === 'tasks') bodyHtml = renderTasks();
-      else if (state.activeTab === 'calendar') bodyHtml = renderCalendar();
-      else if (state.activeTab === 'lists') bodyHtml = renderLists();
-      else if (state.activeTab === 'more') bodyHtml = renderMore();
+      let headerHtml = '';
 
-      document.getElementById('root').innerHTML = `
-        <div class="max-w-md mx-auto min-h-[100dvh] bg-[#F4F3F6] dark:bg-[#0B0B0F] relative flex flex-col safe-main-bottom border-x border-black/[0.04] dark:border-white/[0.04] transition-colors duration-200">
+      if (state.activeTab === 'calendar') {
+        const monthNames = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+        const now = new Date();
+        const showYear = state.calYear !== now.getFullYear();
+        const calTitle = showYear ? `${monthNames[state.calMonth]} ${state.calYear}` : monthNames[state.calMonth];
+
+        headerHtml = `
+          <header class="sticky top-0 z-20 bg-[#F4F3F6]/95 dark:bg-[#0B0B0F]/95 backdrop-blur-xl px-4 safe-top pb-2 space-y-1">
+            <p class="text-[11px] text-zinc-400 dark:text-zinc-500 tracking-wide truncate">${esc(formatFullRuDate(state.calSelectedDate))}</p>
+            <div class="flex items-center justify-between gap-2">
+              <h1 class="text-3xl font-extrabold tracking-tight truncate">${esc(calTitle)}</h1>
+              <div class="flex items-center gap-1 shrink-0">
+                <button onclick="calGoToday()" class="w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-zinc-500 dark:text-zinc-300" title="Сегодня">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                </button>
+                <button onclick="calShift(-1)" class="w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-zinc-500 dark:text-zinc-300">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                </button>
+                <button onclick="calShift(1)" class="w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-zinc-500 dark:text-zinc-300">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </button>
+                <button onclick="toggleTheme()" class="w-8 h-8 rounded-full bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] flex items-center justify-center ml-0.5">${themeSvg}</button>
+                <button onclick="openSettings()" class="bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] px-2 py-1.5 rounded-full flex items-center">
+                  <span class="flex items-center -space-x-1.5">
+                    <span class="w-3.5 h-3.5 rounded-full bg-[#4EA4F6]"></span>
+                    <span class="w-3.5 h-3.5 rounded-full bg-[#F06C6C]"></span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </header>
+        `;
+      } else {
+        let headerLeft = '';
+        let headerPlus = '';
+
+        if (state.activeTab === 'lists' && state.activeListId !== null) {
+          const list = state.lists.find(l => l.id === state.activeListId);
+          headerLeft = `
+            <button onclick="closeListDetail()" class="flex items-center gap-1 text-[#4EA4F6] text-sm font-medium pr-1">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+              <span>Списки</span>
+            </button>
+            <h1 class="text-base font-bold tracking-tight truncate">${esc(list?.title || '')}</h1>`;
+          headerPlus = `<button onclick="openAddListItemModal(${state.activeListId})" class="w-8 h-8 rounded-full bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] flex items-center justify-center text-lg leading-none">+</button>`;
+        } else if (state.activeTab === 'more' && state.morePage) {
+          headerLeft = `
+            <button onclick="${state.activeGame ? 'closeGame()' : 'openMorePage(null)'}" class="flex items-center gap-1 text-[#4EA4F6] text-sm font-medium pr-1">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+              <span>${state.activeGame ? 'Игры' : 'Ещё'}</span>
+            </button>
+            <h1 class="text-lg font-bold tracking-tight truncate">${moreTitles[state.morePage]}</h1>`;
+        } else {
+          headerLeft = `<h1 class="text-3xl font-extrabold tracking-tight">${titles[state.activeTab]}</h1>`;
+          if (state.activeTab === 'lists') headerPlus = `<button onclick="openAddListModal()" class="w-8 h-8 rounded-full bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] flex items-center justify-center text-lg leading-none">+</button>`;
+          else if (state.activeTab === 'tasks') headerPlus = `<button onclick="openAddTaskModal()" class="w-8 h-8 rounded-full bg-white dark:bg-[#18181E] border border-black/[0.08] dark:border-white/[0.07] flex items-center justify-center text-lg leading-none">+</button>`;
+        }
+
+        headerHtml = `
           <header class="sticky top-0 z-20 bg-[#F4F3F6]/95 dark:bg-[#0B0B0F]/95 backdrop-blur-xl px-4 safe-top pb-3 flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">${headerLeft}</div>
             <div class="flex items-center gap-1.5 shrink-0">
@@ -561,6 +670,18 @@
               </button>
             </div>
           </header>
+        `;
+      }
+
+      let bodyHtml = '';
+      if (state.activeTab === 'tasks') bodyHtml = renderTasks();
+      else if (state.activeTab === 'calendar') bodyHtml = renderCalendar();
+      else if (state.activeTab === 'lists') bodyHtml = renderLists();
+      else if (state.activeTab === 'more') bodyHtml = renderMore();
+
+      document.getElementById('root').innerHTML = `
+        <div class="max-w-md mx-auto min-h-[100dvh] bg-[#F4F3F6] dark:bg-[#0B0B0F] relative flex flex-col safe-main-bottom border-x border-black/[0.04] dark:border-white/[0.04] transition-colors duration-200">
+          ${headerHtml}
 
           ${state.uploading ? `
             <div id="upload-banner" class="mx-4 mb-2 p-3.5 rounded-2xl bg-white dark:bg-[#16161C] border border-[#4EA4F6]/30 shadow-lg space-y-2">
@@ -576,6 +697,12 @@
 
           <main class="flex-1 px-4 pt-1 pb-4 space-y-3.5">${bodyHtml}</main>
 
+          ${state.activeTab === 'calendar' ? `
+            <button onclick="openAddDateModal(state.calSelectedDate)" class="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] right-5 sm:right-[max(20px,calc(50%-204px))] w-14 h-14 rounded-full bg-[#5AA7F8] hover:bg-[#4EA4F6] active:scale-95 text-white shadow-xl shadow-sky-500/25 flex items-center justify-center transition z-20" title="Добавить событие">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></svg>
+            </button>
+          ` : ''}
+
           <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white/95 dark:bg-[#111116]/95 backdrop-blur-xl border-t border-black/[0.08] dark:border-white/[0.08] px-2 pt-2 safe-bottom z-30">
             <div class="grid grid-cols-4 gap-1 text-center">
               ${navBtn('tasks', 'Задачи', `<path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>`)}
@@ -589,6 +716,8 @@
           </nav>
         </div>
       `;
+
+      state.calAnimClass = '';
 
       if (state.morePage === 'chat') {
         const box = document.getElementById('chat-messages');
@@ -646,49 +775,184 @@
       `;
     }
 
-    function renderCalendar() {
-      const now = new Date();
-      const year = now.getFullYear(), month = now.getMonth();
-      const monthNames = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-      const firstDay = (new Date(year, month, 1).getDay() + 6) % 7;
-      const daysInMonth = new Date(year, month + 1, 0).getDate();
+    // --- ИНТЕРАКТИВНЫЙ СВАЙПАЕМЫЙ КАЛЕНДАРЬ ---
+    function setCalMode(mode) {
+      state.calMode = mode;
+      const sel = parseLocalDate(state.calSelectedDate);
+      state.calYear = sel.getFullYear();
+      state.calMonth = sel.getMonth();
+      render();
+    }
 
-      let cells = '';
-      for (let i = 0; i < firstDay; i++) cells += '<div></div>';
-      for (let d = 1; d <= daysInMonth; d++) {
-        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        const isToday = d === now.getDate();
-        const hasEvent = state.dates.some(ev => ev.date === iso);
-        cells += `
-          <div class="flex flex-col items-center justify-center py-1.5 rounded-xl ${isToday ? 'bg-[#F06C6C] text-white font-bold' : 'text-zinc-700 dark:text-zinc-300'}">
-            <span class="text-xs">${d}</span>
-            ${hasEvent ? `<span class="w-1 h-1 rounded-full mt-0.5 ${isToday ? 'bg-white' : 'bg-[#4EA4F6]'}"></span>` : '<span class="w-1 h-1 mt-0.5"></span>'}
-          </div>
-        `;
+    function calGoToday() {
+      const now = new Date();
+      state.calYear = now.getFullYear();
+      state.calMonth = now.getMonth();
+      state.calSelectedDate = getTodayIso();
+      state.calAnimClass = 'animate-pop';
+      render();
+    }
+
+    function calShift(dir) {
+      state.calAnimClass = dir > 0 ? 'animate-slide-right' : 'animate-slide-left';
+      if (state.calMode === 'week') {
+        const d = parseLocalDate(state.calSelectedDate);
+        d.setDate(d.getDate() + dir * 7);
+        state.calSelectedDate = toIsoDate(d);
+        state.calYear = d.getFullYear();
+        state.calMonth = d.getMonth();
+      } else {
+        const d = new Date(state.calYear, state.calMonth + dir, 1);
+        state.calYear = d.getFullYear();
+        state.calMonth = d.getMonth();
+      }
+      render();
+    }
+
+    function selectCalDate(iso) {
+      state.calSelectedDate = iso;
+      const d = parseLocalDate(iso);
+      if (d.getFullYear() !== state.calYear || d.getMonth() !== state.calMonth) {
+        state.calYear = d.getFullYear();
+        state.calMonth = d.getMonth();
+      }
+      render();
+    }
+
+    function handleCalTouchStart(e) {
+      if (e.touches.length !== 1) return;
+      calTouchStartX = e.touches[0].clientX;
+      calTouchStartY = e.touches[0].clientY;
+    }
+
+    function handleCalTouchEnd(e) {
+      if (e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0].clientX - calTouchStartX;
+      const dy = e.changedTouches[0].clientY - calTouchStartY;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        calShift(dx < 0 ? 1 : -1);
+      }
+    }
+
+    function renderCalendar() {
+      const todayIso = getTodayIso();
+      const selIso = state.calSelectedDate;
+      const year = state.calYear;
+      const month = state.calMonth;
+
+      const gridDays = [];
+      if (state.calMode === 'week') {
+        const sel = parseLocalDate(selIso);
+        const offset = (sel.getDay() + 6) % 7;
+        const monday = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate() - offset);
+        for (let i = 0; i < 7; i++) {
+          const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+          gridDays.push({ iso: toIsoDate(d), day: d.getDate(), inMonth: d.getMonth() === month });
+        }
+      } else {
+        const firstDayOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const totalCells = firstDayOffset + daysInMonth > 35 ? 42 : 35;
+        for (let i = 0; i < totalCells; i++) {
+          const d = new Date(year, month, 1 - firstDayOffset + i);
+          gridDays.push({ iso: toIsoDate(d), day: d.getDate(), inMonth: d.getMonth() === month });
+        }
       }
 
-      const sorted = [...state.dates].map(d => ({ ...d, left: daysDiff(d.date) })).sort((a, b) => a.left - b.left);
+      const cellsHtml = gridDays.map(cell => {
+        const isToday = cell.iso === todayIso;
+        const isSelected = cell.iso === selIso;
+        const hasEvent = state.dates.some(ev => ev.date === cell.iso);
+
+        let circleCls = '';
+        if (isToday) {
+          circleCls = isSelected
+            ? 'bg-zinc-900 text-white dark:bg-white dark:text-black font-bold ring-2 ring-[#4EA4F6] ring-offset-2 ring-offset-[#F4F3F6] dark:ring-offset-[#0B0B0F]'
+            : 'bg-zinc-900 text-white dark:bg-white dark:text-black font-bold';
+        } else if (isSelected) {
+          circleCls = 'bg-[#4EA4F6] text-white font-bold';
+        } else if (cell.inMonth) {
+          circleCls = 'text-zinc-900 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10';
+        } else {
+          circleCls = 'text-zinc-400/50 dark:text-zinc-600';
+        }
+
+        return `
+          <button onclick="selectCalDate('${cell.iso}')" class="flex flex-col items-center justify-center py-1 rounded-xl">
+            <span class="w-9 h-9 rounded-full flex items-center justify-center text-[15px] transition ${circleCls}">${cell.day}</span>
+            ${hasEvent ? `<span class="w-1.5 h-1.5 rounded-full mt-0.5 bg-[#F06C6C]"></span>` : '<span class="w-1.5 h-1.5 mt-0.5"></span>'}
+          </button>
+        `;
+      }).join('');
+
+      const selectedEvents = state.dates.filter(d => d.date === selIso);
+      const upcoming = state.dates
+        .map(d => ({ ...d, left: daysDiff(d.date) }))
+        .filter(d => d.left >= 0)
+        .sort((a, b) => a.left - b.left);
+      const monthEvents = state.dates
+        .filter(d => d.date.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`))
+        .map(d => ({ ...d, left: daysDiff(d.date) }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      const bottomEvents = state.calMode === 'month' ? monthEvents : upcoming;
+      const bottomLabel = state.calMode === 'month' ? 'СОБЫТИЯ МЕСЯЦА' : 'БЛИЖАЙШИЕ';
+
       return `
-        <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4">
-          <div class="flex items-center justify-between mb-3">
-            <h2 class="font-bold text-sm">${monthNames[month]} ${year}</h2>
-            <button onclick="openAddDateModal()" class="text-xs font-semibold text-[#4EA4F6]">+ Событие</button>
-          </div>
-          <div class="grid grid-cols-7 text-center text-[10px] text-zinc-400 mb-1.5"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
-          <div class="grid grid-cols-7 gap-1 text-center">${cells}</div>
+        <div class="grid grid-cols-3 bg-white dark:bg-[#17171D] border border-black/[0.06] dark:border-white/[0.06] p-1 rounded-xl text-xs font-semibold">
+          <button onclick="setCalMode('overview')" class="py-1.5 rounded-lg transition ${state.calMode==='overview' ? 'bg-zinc-900 text-white dark:bg-[#262630]' : 'text-zinc-400'}">Обзор</button>
+          <button onclick="setCalMode('month')" class="py-1.5 rounded-lg transition ${state.calMode==='month' ? 'bg-zinc-900 text-white dark:bg-[#262630]' : 'text-zinc-400'}">Месяц</button>
+          <button onclick="setCalMode('week')" class="py-1.5 rounded-lg transition ${state.calMode==='week' ? 'bg-zinc-900 text-white dark:bg-[#262630]' : 'text-zinc-400'}">Неделя</button>
         </div>
-        <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl divide-y divide-black/[0.06] dark:divide-white/[0.06]">
-          ${sorted.map(d => `
-            <div class="flex items-center justify-between p-3.5">
-              <div><p class="text-sm font-medium">${esc(d.title)}</p><p class="text-[11px] text-zinc-400 mt-0.5">${d.date.split('-').reverse().join('.')}</p></div>
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold px-2.5 py-1 rounded-lg ${d.left >= 0 ? 'bg-[#F06C6C]/15 text-[#F06C6C]' : 'bg-black/5 dark:bg-white/5 text-zinc-400'}">
-                  ${d.left === 0 ? 'Сегодня' : d.left > 0 ? `через ${d.left} дн.` : `${Math.abs(d.left)} дн. назад`}
-                </span>
-                <button onclick="deleteRow('dates', ${d.id})" class="text-zinc-400 text-xs px-1">✕</button>
-              </div>
+
+        <div class="select-none touch-pan-y ${state.calAnimClass}" ontouchstart="handleCalTouchStart(event)" ontouchend="handleCalTouchEnd(event)">
+          <div class="grid grid-cols-7 text-center text-[11px] font-medium tracking-wider text-zinc-400 dark:text-zinc-500 mb-2 pt-1">
+            <span>ПН</span><span>ВТ</span><span>СР</span><span>ЧТ</span><span>ПТ</span><span>СБ</span><span>ВС</span>
+          </div>
+          <div class="grid grid-cols-7 gap-y-1 text-center">${cellsHtml}</div>
+        </div>
+
+        <div class="pt-2 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold tracking-[0.14em] uppercase text-zinc-400 dark:text-zinc-500">${esc(formatShortRuDate(selIso))}</span>
+            <button onclick="openAddDateModal('${selIso}')" class="text-xs font-medium text-[#4EA4F6]">+ На эту дату</button>
+          </div>
+          ${selectedEvents.length ? `
+            <div class="bg-white dark:bg-[#16161C] border border-[#4EA4F6]/30 rounded-2xl divide-y divide-black/[0.06] dark:divide-white/[0.06]">
+              ${selectedEvents.map(d => `
+                <div class="flex items-center justify-between p-3.5">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-2 h-2 rounded-full bg-[#F06C6C]"></span>
+                    <p class="text-sm font-medium">${esc(d.title)}</p>
+                  </div>
+                  <button onclick="deleteRow('dates', ${d.id})" class="text-zinc-400 hover:text-rose-500 text-xs px-1">✕</button>
+                </div>
+              `).join('')}
             </div>
-          `).join('') || '<p class="p-4 text-xs text-zinc-400 text-center">Добавьте важные даты</p>'}
+          ` : ''}
+        </div>
+
+        <div class="pt-2 space-y-2.5">
+          <p class="text-[11px] font-semibold tracking-[0.14em] uppercase text-zinc-400 dark:text-zinc-500">${bottomLabel}</p>
+          ${bottomEvents.length ? `
+            <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl divide-y divide-black/[0.06] dark:divide-white/[0.06]">
+              ${bottomEvents.map(d => `
+                <div class="flex items-center justify-between p-3.5">
+                  <div><p class="text-sm font-medium">${esc(d.title)}</p><p class="text-[11px] text-zinc-400 mt-0.5">${d.date.split('-').reverse().join('.')}</p></div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold px-2.5 py-1 rounded-lg ${d.left >= 0 ? 'bg-[#F06C6C]/15 text-[#F06C6C]' : 'bg-black/5 dark:bg-white/5 text-zinc-400'}">
+                      ${d.left === 0 ? 'Сегодня' : d.left > 0 ? `через ${d.left} дн.` : `${Math.abs(d.left)} дн. назад`}
+                    </span>
+                    <button onclick="deleteRow('dates', ${d.id})" class="text-zinc-400 text-xs px-1">✕</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <p class="text-center text-sm text-zinc-400 dark:text-zinc-500 py-8 leading-relaxed">
+              Ближайших дат нет. Добавьте событие —<br/>партнёр увидит его сразу.
+            </p>
+          `}
         </div>
       `;
     }
@@ -863,11 +1127,71 @@
       });
     }
 
-    // --- АЛЬБОМ И ГАЛЕРЕЯ С ЗУМОМ ---
+    // --- EXIF-АНАЛИЗ ФОТО (ДАТА СЪЁМКИ, КАМЕРА, GPS, РАЗРЕШЕНИЕ) ---
+    async function extractPhotoMetadata(file) {
+      const meta = {
+        takenIso: null,
+        takenSource: 'none',
+        camera: '',
+        width: 0,
+        height: 0,
+        iso: null,
+        fNumber: null,
+        exposure: '',
+        lat: null,
+        lon: null,
+        fileSizeMb: (file.size / (1024 * 1024)).toFixed(2)
+      };
+
+      try {
+        if (window.exifr) {
+          const exif = await window.exifr.parse(file, true);
+          if (exif) {
+            const dt = exif.DateTimeOriginal || exif.CreateDate || exif.DateCreated || exif.ModifyDate;
+            if (dt instanceof Date && !isNaN(dt.getTime())) {
+              meta.takenIso = dt.toISOString();
+              meta.takenSource = 'exif';
+            }
+            const make = (exif.Make || '').trim();
+            const model = (exif.Model || '').trim();
+            if (model) {
+              meta.camera = model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`.trim();
+            }
+            if (exif.ExifImageWidth && exif.ExifImageHeight) {
+              meta.width = exif.ExifImageWidth;
+              meta.height = exif.ExifImageHeight;
+            }
+            if (exif.ISO) meta.iso = exif.ISO;
+            if (exif.FNumber) meta.fNumber = exif.FNumber;
+            if (exif.ExposureTime) {
+              meta.exposure = exif.ExposureTime < 1 ? `1/${Math.round(1 / exif.ExposureTime)}с` : `${exif.ExposureTime}с`;
+            }
+            if (typeof exif.latitude === 'number' && typeof exif.longitude === 'number') {
+              meta.lat = Number(exif.latitude.toFixed(6));
+              meta.lon = Number(exif.longitude.toFixed(6));
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('EXIF parse skipped:', err);
+      }
+
+      if (!meta.takenIso && file.lastModified) {
+        const fd = new Date(file.lastModified);
+        if (Math.abs(Date.now() - fd.getTime()) > 120000) {
+          meta.takenIso = fd.toISOString();
+          meta.takenSource = 'file';
+        }
+      }
+
+      return meta;
+    }
+
+    // --- АЛЬБОМ И ГАЛЕРЕЯ С ПЛАВНЫМ СВАЙПОМ + ЗУМОМ + EXIF ---
     function renderAlbum() {
       return `
         <div class="flex items-center justify-between">
-          <p class="text-xs text-zinc-500 dark:text-zinc-400">На Google Диске (${state.album.length} фото)</p>
+          <p class="text-xs text-zinc-500 dark:text-zinc-400">По дате съёмки (${state.album.length} фото)</p>
           <label class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer">
             + Добавить фото
             <input type="file" accept="image/*" class="hidden" onchange="uploadAlbumPhoto(event)" />
@@ -897,26 +1221,56 @@
       `;
     }
 
-    function uploadAlbumPhoto(e) {
+    async function uploadAlbumPhoto(e) {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
       if (pendingAlbumPreviewUrl) URL.revokeObjectURL(pendingAlbumPreviewUrl);
       pendingAlbumFile = file;
       pendingAlbumPreviewUrl = URL.createObjectURL(file);
+      showModal(`<p class="text-center py-6 text-sm text-zinc-400">Читаем исходные данные фото...</p>`);
+      pendingAlbumMeta = await extractPhotoMetadata(file);
       renderAlbumUploadModal();
     }
 
     function renderAlbumUploadModal() {
       const existingCap = document.getElementById('album-cap')?.value || '';
+      const existingDt = document.getElementById('album-taken-dt')?.value;
+      const meta = pendingAlbumMeta || {};
+      const defaultDate = meta.takenIso ? new Date(meta.takenIso) : new Date();
+      const dtInputVal = existingDt || toLocalDateTimeInput(defaultDate);
       const sizeMb = pendingAlbumFile ? (pendingAlbumFile.size / (1024 * 1024)).toFixed(1) : '0';
+
+      const sourceNote = meta.takenSource === 'exif'
+        ? `<span class="text-emerald-500">✓ Дата найдена в фото (EXIF)</span>`
+        : meta.takenSource === 'file'
+          ? `<span class="text-amber-500">Дата из свойств файла (проверьте)</span>`
+          : `<span class="text-zinc-400">EXIF не найден (можно указать дату вручную)</span>`;
+
       showModal(`
         <h3 class="font-bold text-lg mb-3">Добавить в альбом</h3>
-        <img src="${pendingAlbumPreviewUrl}" class="w-full max-h-48 object-cover rounded-2xl mb-3 bg-black/10" />
+        <img src="${pendingAlbumPreviewUrl}" onload="if(pendingAlbumMeta && !pendingAlbumMeta.width){pendingAlbumMeta.width=this.naturalWidth;pendingAlbumMeta.height=this.naturalHeight;}" class="w-full max-h-44 object-cover rounded-2xl mb-3 bg-black/10" />
+
         <div class="grid grid-cols-2 gap-2 bg-zinc-100 dark:bg-[#0E0E13] p-1 rounded-xl text-xs font-semibold mb-3">
           <button onclick="setFullResMode(true);renderAlbumUploadModal()" class="py-2 rounded-lg transition ${state.fullResUpload ? 'bg-[#F06C6C] text-white shadow-xs' : 'text-zinc-500'}">✨ Полный размер (${sizeMb} МБ)</button>
           <button onclick="setFullResMode(false);renderAlbumUploadModal()" class="py-2 rounded-lg transition ${!state.fullResUpload ? 'bg-zinc-900 text-white dark:bg-white/15' : 'text-zinc-500'}">⚡ Сжатое (1200px)</button>
         </div>
+
+        <div class="mb-3 space-y-1">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-zinc-400">Когда снято</span>
+            ${sourceNote}
+          </div>
+          <input id="album-taken-dt" type="datetime-local" value="${esc(dtInputVal)}" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2 text-sm" />
+        </div>
+
+        ${meta.camera || meta.lat ? `
+          <div class="mb-3 px-3 py-2 rounded-xl bg-zinc-100/80 dark:bg-white/[0.04] text-[11px] text-zinc-400 flex flex-wrap gap-x-3 gap-y-1">
+            ${meta.camera ? `<span>📷 ${esc(meta.camera)}</span>` : ''}
+            ${meta.lat ? `<span>📍 Геопозиция сохранена</span>` : ''}
+          </div>
+        ` : ''}
+
         <input id="album-cap" value="${esc(existingCap)}" placeholder="Подпись к фото..." class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3" />
         <button onclick="saveAlbumPhoto()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl">Сохранить на Google Диск</button>
       `);
@@ -924,9 +1278,15 @@
 
     function saveAlbumPhoto() {
       const caption = document.getElementById('album-cap').value.trim() || 'Наше фото';
+      const dtStr = document.getElementById('album-taken-dt')?.value;
+      const takenDate = dtStr ? new Date(dtStr) : new Date();
+      const validTakenDate = isNaN(takenDate.getTime()) ? new Date() : takenDate;
+      const meta = pendingAlbumMeta || {};
       const file = pendingAlbumFile;
       if (!file) return;
+
       pendingAlbumFile = null;
+      pendingAlbumMeta = null;
       if (pendingAlbumPreviewUrl) { URL.revokeObjectURL(pendingAlbumPreviewUrl); pendingAlbumPreviewUrl = null; }
       closeModal();
 
@@ -935,14 +1295,17 @@
       state.uploadLabel = state.fullResUpload ? 'Готовим полный размер...' : 'Сжимаем фото...';
       render();
 
-      prepareImageForUpload(file, state.fullResUpload, async (base64Pure, mimeType) => {
+      prepareImageForUpload(file, state.fullResUpload, async (base64Pure, mimeType, outW, outH) => {
         const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+        const driveName = buildDriveFileName(validTakenDate, caption, ext);
+        if (!meta.width && outW) { meta.width = outW; meta.height = outH; }
+
         setUploadProgress(10, 'Отправка фото...');
         const res = await driveUploadWithProgress({
           action: 'upload',
           base64: base64Pure,
           mimeType,
-          fileName: `album_${Date.now()}.${ext}`,
+          fileName: driveName,
           isPrivate: false
         });
 
@@ -954,17 +1317,27 @@
         }
 
         setUploadProgress(96, 'Добавляем в альбом...');
-        const now = new Date();
-        const date_label = `${String(now.getDate()).padStart(2,'0')}.${String(now.getMonth()+1).padStart(2,'0')}.${now.getFullYear()}`;
-        await sb.from('album').insert({
+        const date_label = formatTakenLabel(validTakenDate);
+        const payload = {
           caption,
           date_label,
           drive_file_id: res.fileId,
           img_url: res.viewUrl,
           author: myRole,
           likes: [],
-          comments: []
-        });
+          comments: [],
+          taken_at: validTakenDate.toISOString(),
+          meta
+        };
+
+        let ins = await sb.from('album').insert(payload);
+        if (ins.error) {
+          // Если колонки taken_at/meta ещё не добавлены в Supabase — сохраняем без них
+          delete payload.taken_at;
+          delete payload.meta;
+          await sb.from('album').insert(payload);
+        }
+
         setUploadProgress(100, 'Готово!');
         await new Promise(r => setTimeout(r, 350));
         state.uploading = false;
@@ -972,7 +1345,7 @@
       });
     }
 
-    // --- ЛОГИКА ЗУМА И СВАЙПОВ ГАЛЕРЕИ ---
+    // --- ЛОГИКА ЗУМА И ПЛАВНОГО СВАЙПА ГАЛЕРЕИ ---
     function resetZoom(animate = false) {
       zoomState.scale = 1;
       zoomState.x = 0;
@@ -983,8 +1356,9 @@
     function applyZoomTransform(animate = false) {
       const img = document.getElementById('gallery-zoom-img');
       if (!img) return;
-      img.style.transition = animate ? 'transform 0.22s ease-out' : 'none';
+      img.style.transition = animate ? 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease' : 'none';
       img.style.transform = `translate3d(${zoomState.x}px, ${zoomState.y}px, 0) scale(${zoomState.scale})`;
+      img.style.opacity = '1';
     }
 
     function clampPan() {
@@ -998,9 +1372,11 @@
     }
 
     function handleStageTouchStart(e) {
+      if (zoomState.isAnimating) return;
       if (e.touches.length === 2) {
         zoomState.isPinching = true;
         zoomState.isPanning = false;
+        zoomState.isSwiping = false;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         zoomState.startDist = Math.hypot(dx, dy);
@@ -1012,15 +1388,20 @@
         const t = e.touches[0];
         zoomState.moved = false;
         zoomState.swipeStartX = t.clientX;
-        if (zoomState.scale > 1) {
+        zoomState.swipeDragX = 0;
+        if (zoomState.scale > 1.05) {
           zoomState.isPanning = true;
+          zoomState.isSwiping = false;
           zoomState.startX = t.clientX - zoomState.x;
           zoomState.startY = t.clientY - zoomState.y;
+        } else {
+          zoomState.isSwiping = state.album.length > 1;
         }
       }
     }
 
     function handleStageTouchMove(e) {
+      if (zoomState.isAnimating) return;
       if (e.touches.length === 2 && zoomState.isPinching) {
         e.preventDefault();
         const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -1034,16 +1415,25 @@
         return;
       }
 
-      if (e.touches.length === 1 && zoomState.isPanning && zoomState.scale > 1) {
+      if (e.touches.length === 1 && zoomState.isPanning && zoomState.scale > 1.05) {
         e.preventDefault();
         zoomState.moved = true;
         zoomState.x = e.touches[0].clientX - zoomState.startX;
         zoomState.y = e.touches[0].clientY - zoomState.startY;
         clampPan();
         applyZoomTransform(false);
-      } else if (e.touches.length === 1) {
-        if (Math.abs(e.touches[0].clientX - zoomState.swipeStartX) > 10) {
+      } else if (e.touches.length === 1 && zoomState.isSwiping) {
+        const dx = e.touches[0].clientX - zoomState.swipeStartX;
+        if (Math.abs(dx) > 8) {
+          e.preventDefault();
           zoomState.moved = true;
+          zoomState.swipeDragX = dx;
+          const img = document.getElementById('gallery-zoom-img');
+          if (img) {
+            img.style.transition = 'none';
+            img.style.transform = `translate3d(${dx}px, 0, 0) scale(1)`;
+            img.style.opacity = String(Math.max(0.4, 1 - Math.abs(dx) / 420));
+          }
         }
       }
     }
@@ -1057,9 +1447,11 @@
 
       if (e.touches.length === 0) {
         const wasPanning = zoomState.isPanning;
+        const dragX = zoomState.swipeDragX;
         zoomState.isPanning = false;
+        zoomState.isSwiping = false;
+        zoomState.swipeDragX = 0;
 
-        // Проверка на двойной тап (если не перетаскивали)
         if (!zoomState.moved) {
           const now = Date.now();
           if (now - zoomState.lastTap < 280) {
@@ -1077,11 +1469,10 @@
           zoomState.lastTap = now;
         }
 
-        // Свайп влево/вправо, только когда зум = 1x
-        if (!wasPanning && zoomState.scale <= 1.05 && e.changedTouches.length === 1) {
-          const dx = e.changedTouches[0].clientX - zoomState.swipeStartX;
-          if (dx > 55) galleryStep(-1);
-          else if (dx < -55) galleryStep(1);
+        if (!wasPanning && zoomState.scale <= 1.05 && Math.abs(dragX) > 55 && state.album.length > 1) {
+          galleryStep(dragX > 0 ? -1 : 1);
+        } else if (!wasPanning && zoomState.scale <= 1.05 && Math.abs(dragX) > 0) {
+          resetZoom(true);
         }
       }
     }
@@ -1090,12 +1481,8 @@
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.25 : -0.25;
       zoomState.scale = Math.min(4.5, Math.max(1, zoomState.scale + delta));
-      if (zoomState.scale <= 1.05) {
-        resetZoom(false);
-      } else {
-        clampPan();
-        applyZoomTransform(false);
-      }
+      if (zoomState.scale <= 1.05) resetZoom(false);
+      else { clampPan(); applyZoomTransform(false); }
     }
 
     function toggleDesktopZoom() {
@@ -1105,6 +1492,7 @@
 
     function openGallery(id) {
       state.galleryPhotoId = id;
+      state.gallerySlideFrom = '';
       state.editingCaption = false;
       state.galleryCommentsOpen = false;
       state.draftComment = '';
@@ -1115,6 +1503,7 @@
 
     function closeGallery() {
       state.galleryPhotoId = null;
+      state.gallerySlideFrom = '';
       state.editingCaption = false;
       state.galleryCommentsOpen = false;
       state.draftComment = '';
@@ -1122,15 +1511,28 @@
     }
 
     function galleryStep(dir) {
-      if (!state.album.length) return;
+      if (!state.album.length || zoomState.isAnimating) return;
       const idx = state.album.findIndex(a => a.id === state.galleryPhotoId);
       if (idx === -1) return;
-      const nextIdx = (idx + dir + state.album.length) % state.album.length;
-      state.galleryPhotoId = state.album[nextIdx].id;
-      state.editingCaption = false;
-      state.draftComment = '';
-      zoomState.scale = 1; zoomState.x = 0; zoomState.y = 0;
-      renderGallery();
+
+      zoomState.isAnimating = true;
+      const img = document.getElementById('gallery-zoom-img');
+      if (img) {
+        img.style.transition = 'transform 0.18s ease-out, opacity 0.18s ease-out';
+        img.style.transform = `translate3d(${dir > 0 ? '-85%' : '85%'}, 0, 0) scale(0.95)`;
+        img.style.opacity = '0';
+      }
+
+      setTimeout(() => {
+        const nextIdx = (idx + dir + state.album.length) % state.album.length;
+        state.galleryPhotoId = state.album[nextIdx].id;
+        state.gallerySlideFrom = dir > 0 ? '60%' : '-60%';
+        state.editingCaption = false;
+        state.draftComment = '';
+        zoomState.scale = 1; zoomState.x = 0; zoomState.y = 0;
+        zoomState.isAnimating = false;
+        renderGallery();
+      }, 170);
     }
 
     function renderGallery() {
@@ -1154,7 +1556,6 @@
 
       overlay.classList.remove('hidden');
       overlay.innerHTML = `
-        <!-- Верхняя панель как на скриншоте -->
         <div class="px-5 safe-top pb-3 flex items-center justify-between bg-black shrink-0 z-20">
           <button onclick="closeGallery()" class="w-9 h-9 flex items-center justify-start text-zinc-200 hover:text-white">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -1171,7 +1572,6 @@
           <div class="mx-auto mb-1 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md text-xs font-medium text-white z-20">${esc(state.galleryToast)}</div>
         ` : ''}
 
-        <!-- Область фото с поддержкой зума (pinch, double-tap, wheel) -->
         <div id="gallery-stage"
           class="flex-1 relative flex items-center justify-center overflow-hidden bg-black touch-none select-none"
           ontouchstart="handleStageTouchStart(event)"
@@ -1186,9 +1586,7 @@
           ${driveImgTag(item.img_url, item.drive_file_id, 'max-h-full max-w-full object-contain select-none origin-center', 'id="gallery-zoom-img" draggable="false"')}
         </div>
 
-        <!-- Метаданные + Описание + Комментарии -->
         <div class="bg-black px-5 pt-3 pb-2 shrink-0 space-y-2 z-20">
-          <!-- Точка + Имя + Дата -->
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="w-2.5 h-2.5 rounded-full ${dotBg} shrink-0"></span>
@@ -1196,10 +1594,12 @@
                 ${esc(authorLabel)} &nbsp;•&nbsp; ${esc(item.date_label)}
               </p>
             </div>
-            <button onclick="toggleEditCaption()" class="text-[11px] text-zinc-500 hover:text-[#4EA4F6] shrink-0">✏️</button>
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="openPhotoInfoModal(${item.id})" class="text-xs text-zinc-400 hover:text-white px-1" title="Исходные данные">ⓘ</button>
+              <button onclick="toggleEditCaption()" class="text-[11px] text-zinc-500 hover:text-[#4EA4F6]">✏️</button>
+            </div>
           </div>
 
-          <!-- Описание (или редактор) -->
           ${state.editingCaption ? `
             <div class="flex items-center gap-2 pt-1">
               <input id="gallery-caption-input" value="${esc(item.caption)}" onkeydown="if(event.key==='Enter') saveAlbumCaption(${item.id})" placeholder="Описание..." class="flex-1 bg-[#18181F] border border-white/15 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:border-[#4EA4F6]" />
@@ -1210,7 +1610,6 @@
             <p class="text-sm text-zinc-100 leading-snug">${esc(item.caption)}</p>
           ` : '')}
 
-          <!-- Лайки -->
           ${likes.length ? `
             <div class="flex items-center gap-2 text-xs text-zinc-300">
               <span class="text-[#F06C6C]">♥</span>
@@ -1218,7 +1617,6 @@
             </div>
           ` : ''}
 
-          <!-- Выдвижная панель комментариев -->
           ${state.galleryCommentsOpen ? `
             <div class="mt-2 pt-2 border-t border-white/10 space-y-2">
               <div class="max-h-28 overflow-y-auto space-y-1.5 hide-scrollbar">
@@ -1241,7 +1639,6 @@
           ` : ''}
         </div>
 
-        <!-- Нижняя панель действий 1-в-1 со скрина -->
         <div class="bg-[#0B0B0E] border-t border-white/[0.08] px-2 pt-2.5 safe-bottom grid grid-cols-5 text-center shrink-0 z-20">
           <button onclick="toggleAlbumLike(${item.id})" class="flex flex-col items-center gap-1 py-1 ${iLiked ? 'text-[#F06C6C]' : 'text-zinc-200'}">
             ${iLiked
@@ -1272,17 +1669,87 @@
         </div>
       `;
 
-      applyZoomTransform(false);
+      const img = document.getElementById('gallery-zoom-img');
+      if (state.gallerySlideFrom && img) {
+        const startOffset = state.gallerySlideFrom;
+        state.gallerySlideFrom = '';
+        img.style.transition = 'none';
+        img.style.transform = `translate3d(${startOffset}, 0, 0) scale(0.96)`;
+        img.style.opacity = '0.2';
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            applyZoomTransform(true);
+          });
+        });
+      } else {
+        applyZoomTransform(false);
+      }
     }
 
     function openGalleryMenu(id) {
       showModal(`
         <div class="space-y-2 text-sm">
+          <button onclick="closeModal();openPhotoInfoModal(${id})" class="w-full py-3 rounded-2xl bg-zinc-100 dark:bg-white/5 font-medium">ℹ️ Исходные данные и дата съёмки</button>
           <button onclick="closeModal();toggleEditCaption()" class="w-full py-3 rounded-2xl bg-zinc-100 dark:bg-white/5 font-medium">✏️ Изменить описание</button>
           <button onclick="closeModal();toggleDesktopZoom()" class="w-full py-3 rounded-2xl bg-zinc-100 dark:bg-white/5 font-medium">🔍 Приблизить / Сбросить зум</button>
           <button onclick="closeModal();downloadAlbumPhoto(${id})" class="w-full py-3 rounded-2xl bg-zinc-100 dark:bg-white/5 font-medium">⬇ Сохранить на телефон</button>
         </div>
       `);
+    }
+
+    function openPhotoInfoModal(id) {
+      const item = state.album.find(a => a.id === id);
+      if (!item) return;
+      const m = item.meta || {};
+      const takenDate = item.taken_at ? new Date(item.taken_at) : (item.created_at ? new Date(item.created_at) : new Date());
+      const dtVal = toLocalDateTimeInput(takenDate);
+
+      const camLine = m.camera ? esc(m.camera) : 'Не определена';
+      const resLine = m.width && m.height ? `${m.width} × ${m.height}` : 'Не определено';
+      const settingsParts = [];
+      if (m.fNumber) settingsParts.push(`f/${m.fNumber}`);
+      if (m.exposure) settingsParts.push(m.exposure);
+      if (m.iso) settingsParts.push(`ISO ${m.iso}`);
+      const settingsLine = settingsParts.length ? settingsParts.join(' • ') : 'Нет данных';
+
+      showModal(`
+        <h3 class="font-bold text-lg mb-4">Исходные данные фото</h3>
+        <div class="space-y-3 text-sm">
+          <div class="bg-zinc-100 dark:bg-[#0E0E13] rounded-2xl p-3.5 space-y-2 text-xs">
+            <div class="flex justify-between"><span class="text-zinc-400">Дата съёмки:</span><span class="font-medium">${esc(item.date_label)}</span></div>
+            <div class="flex justify-between"><span class="text-zinc-400">Устройство:</span><span class="font-medium">${camLine}</span></div>
+            <div class="flex justify-between"><span class="text-zinc-400">Разрешение:</span><span class="font-medium">${resLine}</span></div>
+            <div class="flex justify-between"><span class="text-zinc-400">Параметры:</span><span class="font-medium">${esc(settingsLine)}</span></div>
+            ${m.fileSizeMb ? `<div class="flex justify-between"><span class="text-zinc-400">Размер исходника:</span><span class="font-medium">${esc(m.fileSizeMb)} МБ</span></div>` : ''}
+            ${m.lat && m.lon ? `
+              <div class="pt-1 border-t border-black/5 dark:border-white/5 flex justify-between items-center">
+                <span class="text-zinc-400">Геолокация:</span>
+                <a href="https://maps.google.com/?q=${m.lat},${m.lon}" target="_blank" class="text-[#4EA4F6] font-semibold">📍 Открыть на карте ↗</a>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="pt-1 space-y-1.5">
+            <label class="text-xs text-zinc-400">Изменить дату и время съёмки</label>
+            <input id="edit-photo-dt" type="datetime-local" value="${esc(dtVal)}" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2 text-sm" />
+            <button onclick="updatePhotoTakenDate(${item.id})" class="w-full bg-[#4EA4F6] text-white font-semibold py-2.5 rounded-xl mt-1">Обновить дату</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function updatePhotoTakenDate(id) {
+      const val = document.getElementById('edit-photo-dt')?.value;
+      if (!val) return;
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return;
+      const date_label = formatTakenLabel(d);
+      closeModal();
+      let upd = await sb.from('album').update({ date_label, taken_at: d.toISOString() }).eq('id', id);
+      if (upd.error) {
+        await sb.from('album').update({ date_label }).eq('id', id);
+      }
+      await reloadTable('album');
     }
 
     function toggleGalleryComments() {
@@ -1785,13 +2252,12 @@
       await reloadTable('polls');
     }
 
-    // --- УМНАЯ ПОДГОТОВКА ФОТО ---
     function prepareImageForUpload(file, fullRes, cb) {
       const isStdImg = file.type === 'image/jpeg' || file.type === 'image/png';
       if (fullRes && isStdImg && file.size <= 2800000) {
         const reader = new FileReader();
         reader.onload = () => {
-          cb(reader.result.split(',')[1], file.type);
+          cb(reader.result.split(',')[1], file.type, 0, 0);
         };
         reader.readAsDataURL(file);
         return;
@@ -1815,7 +2281,7 @@
           canvas.getContext('2d').drawImage(img, 0, 0, w, h);
 
           if (!fullRes) {
-            cb(canvas.toDataURL('image/jpeg', 0.80).split(',')[1], 'image/jpeg');
+            cb(canvas.toDataURL('image/jpeg', 0.80).split(',')[1], 'image/jpeg', w, h);
             return;
           }
 
@@ -1823,7 +2289,7 @@
           for (const q of qualities) {
             const b64 = canvas.toDataURL('image/jpeg', q).split(',')[1];
             if (b64.length <= 3800000) {
-              cb(b64, 'image/jpeg');
+              cb(b64, 'image/jpeg', w, h);
               return;
             }
           }
@@ -1834,7 +2300,7 @@
           canvas.width = w;
           canvas.height = h;
           canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          cb(canvas.toDataURL('image/jpeg', 0.82).split(',')[1], 'image/jpeg');
+          cb(canvas.toDataURL('image/jpeg', 0.82).split(',')[1], 'image/jpeg', w, h);
         };
         img.src = reader.result;
       };
@@ -1879,8 +2345,27 @@
     function openAddTaskModal() { showModal(`<h3 class="font-bold text-lg mb-3">Новая задача</h3><input id="t-inp" placeholder="Что сделать?" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3"/><button onclick="addTask()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl">Добавить</button>`); }
     async function addTask() { const text = document.getElementById('t-inp').value.trim(); if (!text) return; closeModal(); await sb.from('tasks').insert({ text, done: false, by_role: myRole }); await reloadTable('tasks'); }
 
-    function openAddDateModal() { showModal(`<h3 class="font-bold text-lg mb-3">Важная дата</h3><input id="d-t" placeholder="Событие" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-2.5"/><input id="d-v" type="date" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3"/><button onclick="addDate()" class="w-full bg-[#4EA4F6] text-white font-semibold py-2.5 rounded-xl">Сохранить</button>`); }
-    async function addDate() { const title = document.getElementById('d-t').value.trim(), date = document.getElementById('d-v').value; if (!title || !date) return; closeModal(); await sb.from('dates').insert({ title, date }); await reloadTable('dates'); }
+    function openAddDateModal(preDate) {
+      const val = preDate || state.calSelectedDate || getTodayIso();
+      showModal(`
+        <h3 class="font-bold text-lg mb-3">Новое событие</h3>
+        <input id="d-t" placeholder="Название события (например: Свидание)" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-2.5"/>
+        <input id="d-v" type="date" value="${esc(val)}" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3"/>
+        <button onclick="addDate()" class="w-full bg-[#4EA4F6] text-white font-semibold py-2.5 rounded-xl">Сохранить</button>
+      `);
+      setTimeout(() => document.getElementById('d-t')?.focus(), 60);
+    }
+    async function addDate() {
+      const title = document.getElementById('d-t').value.trim(), date = document.getElementById('d-v').value;
+      if (!title || !date) return;
+      closeModal();
+      state.calSelectedDate = date;
+      const d = parseLocalDate(date);
+      state.calYear = d.getFullYear();
+      state.calMonth = d.getMonth();
+      await sb.from('dates').insert({ title, date });
+      await reloadTable('dates');
+    }
 
     function openAddListModal() { showModal(`<h3 class="font-bold text-lg mb-3">Новый список</h3><input id="l-t" placeholder="Заголовок" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-2.5"/><input id="l-s" placeholder="Описание (необязательно)" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3"/><button onclick="addList()" class="w-full bg-[#4EA4F6] text-white font-semibold py-2.5 rounded-xl">Создать</button>`); }
     async function addList() { const title = document.getElementById('l-t').value.trim(), subtitle = document.getElementById('l-s').value.trim(); if (!title) return; closeModal(); await sb.from('lists').insert({ title, subtitle, owner: myRole, items: [] }); await reloadTable('lists'); }
