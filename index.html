@@ -57,9 +57,12 @@
     let myRole = null;
     const driveImageCache = {};
     let touchStartX = 0;
+    let pendingAlbumFile = null;
+    let pendingAlbumPreviewUrl = null;
 
     const state = {
       theme: localStorage.getItem('youme_theme') || 'dark',
+      fullResUpload: localStorage.getItem('youme_full_res') !== 'false',
       activeTab: 'tasks',
       activeListId: null,
       morePage: null,
@@ -123,6 +126,11 @@
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       localStorage.setItem('youme_theme', state.theme);
       render();
+    }
+
+    function setFullResMode(val) {
+      state.fullResUpload = val;
+      localStorage.setItem('youme_full_res', val ? 'true' : 'false');
     }
 
     function esc(str) {
@@ -809,16 +817,17 @@
       if (!file) return;
       state.uploading = true;
       state.uploadPct = 5;
-      state.uploadLabel = 'Сжимаем фото...';
+      state.uploadLabel = state.fullResUpload ? 'Готовим полный размер...' : 'Сжимаем фото...';
       render();
 
-      compressImage(file, 1000, async base64Pure => {
+      prepareImageForUpload(file, state.fullResUpload, async (base64Pure, mimeType) => {
+        const ext = mimeType === 'image/png' ? 'png' : 'jpg';
         setUploadProgress(10, 'Отправка фото...');
         const res = await driveUploadWithProgress({
           action: 'upload',
           base64: base64Pure,
-          mimeType: 'image/jpeg',
-          fileName: `chat_${Date.now()}.jpg`,
+          mimeType,
+          fileName: `chat_${Date.now()}.${ext}`,
           isPrivate: false
         });
         if (!res.ok) {
@@ -872,64 +881,79 @@
       `;
     }
 
-    let pendingAlbumBase64 = null;
     function uploadAlbumPhoto(e) {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
-      compressImage(file, 1200, base64Pure => {
-        pendingAlbumBase64 = base64Pure;
-        showModal(`
-          <h3 class="font-bold text-lg mb-3">Добавить в альбом</h3>
-          <img src="data:image/jpeg;base64,${base64Pure}" class="w-full max-h-48 object-cover rounded-2xl mb-3" />
-          <input id="album-cap" placeholder="Подпись к фото..." class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3" />
-          <button onclick="saveAlbumPhoto()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl">Сохранить на Google Диск</button>
-        `);
-      });
+      if (pendingAlbumPreviewUrl) URL.revokeObjectURL(pendingAlbumPreviewUrl);
+      pendingAlbumFile = file;
+      pendingAlbumPreviewUrl = URL.createObjectURL(file);
+      renderAlbumUploadModal();
     }
 
-    async function saveAlbumPhoto() {
+    function renderAlbumUploadModal() {
+      const existingCap = document.getElementById('album-cap')?.value || '';
+      const sizeMb = pendingAlbumFile ? (pendingAlbumFile.size / (1024 * 1024)).toFixed(1) : '0';
+      showModal(`
+        <h3 class="font-bold text-lg mb-3">Добавить в альбом</h3>
+        <img src="${pendingAlbumPreviewUrl}" class="w-full max-h-48 object-cover rounded-2xl mb-3 bg-black/10" />
+        <div class="grid grid-cols-2 gap-2 bg-zinc-100 dark:bg-[#0E0E13] p-1 rounded-xl text-xs font-semibold mb-3">
+          <button onclick="setFullResMode(true);renderAlbumUploadModal()" class="py-2 rounded-lg transition ${state.fullResUpload ? 'bg-[#F06C6C] text-white shadow-xs' : 'text-zinc-500'}">✨ Полный размер (${sizeMb} МБ)</button>
+          <button onclick="setFullResMode(false);renderAlbumUploadModal()" class="py-2 rounded-lg transition ${!state.fullResUpload ? 'bg-zinc-900 text-white dark:bg-white/15' : 'text-zinc-500'}">⚡ Сжатое (1200px)</button>
+        </div>
+        <input id="album-cap" value="${esc(existingCap)}" placeholder="Подпись к фото..." class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3" />
+        <button onclick="saveAlbumPhoto()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl">Сохранить на Google Диск</button>
+      `);
+    }
+
+    function saveAlbumPhoto() {
       const caption = document.getElementById('album-cap').value.trim() || 'Наше фото';
-      const base64Pure = pendingAlbumBase64;
-      pendingAlbumBase64 = null;
+      const file = pendingAlbumFile;
+      if (!file) return;
+      pendingAlbumFile = null;
+      if (pendingAlbumPreviewUrl) { URL.revokeObjectURL(pendingAlbumPreviewUrl); pendingAlbumPreviewUrl = null; }
       closeModal();
 
       state.uploading = true;
-      state.uploadPct = 10;
-      state.uploadLabel = 'Подготовка фото...';
+      state.uploadPct = 5;
+      state.uploadLabel = state.fullResUpload ? 'Готовим полный размер...' : 'Сжимаем фото...';
       render();
 
-      const res = await driveUploadWithProgress({
-        action: 'upload',
-        base64: base64Pure,
-        mimeType: 'image/jpeg',
-        fileName: `album_${Date.now()}.jpg`,
-        isPrivate: false
-      });
+      prepareImageForUpload(file, state.fullResUpload, async (base64Pure, mimeType) => {
+        const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+        setUploadProgress(10, 'Отправка фото...');
+        const res = await driveUploadWithProgress({
+          action: 'upload',
+          base64: base64Pure,
+          mimeType,
+          fileName: `album_${Date.now()}.${ext}`,
+          isPrivate: false
+        });
 
-      if (!res.ok) {
+        if (!res.ok) {
+          state.uploading = false;
+          render();
+          alert('Ошибка Google Диска: ' + res.error);
+          return;
+        }
+
+        setUploadProgress(96, 'Добавляем в альбом...');
+        const now = new Date();
+        const date_label = `${String(now.getDate()).padStart(2,'0')}.${String(now.getMonth()+1).padStart(2,'0')}.${now.getFullYear()}`;
+        await sb.from('album').insert({
+          caption,
+          date_label,
+          drive_file_id: res.fileId,
+          img_url: res.viewUrl,
+          author: myRole,
+          likes: [],
+          comments: []
+        });
+        setUploadProgress(100, 'Готово!');
+        await new Promise(r => setTimeout(r, 350));
         state.uploading = false;
-        render();
-        alert('Ошибка Google Диска: ' + res.error);
-        return;
-      }
-
-      setUploadProgress(96, 'Добавляем в альбом...');
-      const now = new Date();
-      const date_label = `${String(now.getDate()).padStart(2,'0')}.${String(now.getMonth()+1).padStart(2,'0')}.${now.getFullYear()}`;
-      await sb.from('album').insert({
-        caption,
-        date_label,
-        drive_file_id: res.fileId,
-        img_url: res.viewUrl,
-        author: myRole,
-        likes: [],
-        comments: []
+        await reloadTable('album');
       });
-      setUploadProgress(100, 'Готово!');
-      await new Promise(r => setTimeout(r, 350));
-      state.uploading = false;
-      await reloadTable('album');
     }
 
     function openGallery(id) {
@@ -986,7 +1010,6 @@
 
       overlay.classList.remove('hidden');
       overlay.innerHTML = `
-        <!-- Верхняя панель галереи -->
         <div class="px-4 safe-top pb-3 flex items-center justify-between bg-gradient-to-b from-black/90 to-black/40 shrink-0">
           <button onclick="closeGallery()" class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-white text-base">✕</button>
 
@@ -1001,7 +1024,6 @@
           </div>
         </div>
 
-        <!-- Фото с поддержкой свайпа -->
         <div class="flex-1 relative flex items-center justify-center overflow-hidden bg-black px-2" ontouchstart="handleGalleryTouchStart(event)" ontouchend="handleGalleryTouchEnd(event)">
           ${state.album.length > 1 ? `
             <button onclick="galleryStep(-1)" class="hidden sm:flex absolute left-3 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 items-center justify-center text-xl">‹</button>
@@ -1010,9 +1032,7 @@
           ${driveImgTag(item.img_url, item.drive_file_id, 'max-h-full max-w-full object-contain select-none')}
         </div>
 
-        <!-- Нижняя панель: Лайки, Описание, Комментарии -->
         <div class="bg-[#121217]/95 border-t border-white/10 px-4 pt-3 safe-bottom shrink-0 flex flex-col max-h-[44vh]">
-          <!-- Лайки и кнопка редактирования подписи -->
           <div class="flex items-center justify-between gap-2 pb-2">
             <div class="flex items-center gap-2.5 min-w-0">
               <button onclick="toggleAlbumLike(${item.id})" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition ${iLiked ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' : 'bg-white/10 text-zinc-200'}">
@@ -1027,7 +1047,6 @@
             </button>
           </div>
 
-          <!-- Описание (или редактор описания) -->
           ${state.editingCaption ? `
             <div class="flex items-center gap-2 pb-2.5">
               <input id="gallery-caption-input" value="${esc(item.caption)}" onkeydown="if(event.key==='Enter') saveAlbumCaption(${item.id})" placeholder="Новое описание..." class="flex-1 bg-[#1C1C24] border border-white/15 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:border-[#4EA4F6]" />
@@ -1037,7 +1056,6 @@
             <p class="text-sm font-medium text-white pb-2">${esc(item.caption)}</p>
           `}
 
-          <!-- Комментарии -->
           <div class="flex-1 overflow-y-auto space-y-1.5 py-1.5 border-t border-white/[0.07] max-h-28 hide-scrollbar">
             ${comments.map(c => `
               <div class="flex items-start justify-between gap-2 text-xs">
@@ -1051,7 +1069,6 @@
             `).join('') || '<p class="text-[11px] text-zinc-500">Комментариев пока нет</p>'}
           </div>
 
-          <!-- Поле ввода комментария -->
           <div class="pt-2 flex items-center gap-2">
             <input id="gallery-comment-input" value="${esc(state.draftComment)}" onkeydown="if(event.key==='Enter') addAlbumComment(${item.id})" placeholder="Написать комментарий..." class="flex-1 bg-[#1C1C24] border border-white/10 rounded-full px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#4EA4F6]" />
             <button onclick="addAlbumComment(${item.id})" class="w-8 h-8 rounded-full bg-[#F06C6C] text-white flex items-center justify-center font-bold text-sm shrink-0">↑</button>
@@ -1132,7 +1149,8 @@
         }
 
         const blob = await (await fetch(dataUrl)).blob();
-        const fileName = `youme_${item.id}.jpg`;
+        const ext = (blob.type || '').includes('png') ? 'png' : 'jpg';
+        const fileName = `youme_${item.id}.${ext}`;
         const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
 
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1527,18 +1545,56 @@
       await reloadTable('polls');
     }
 
-    function compressImage(file, maxSize, cb) {
+    // --- УМНАЯ ПОДГОТОВКА ФОТО (ПОЛНЫЙ РАЗМЕР / СЖАТИЕ) ---
+    function prepareImageForUpload(file, fullRes, cb) {
+      const isStdImg = file.type === 'image/jpeg' || file.type === 'image/png';
+      if (fullRes && isStdImg && file.size <= 2800000) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          cb(reader.result.split(',')[1], file.type);
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+
       const reader = new FileReader();
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
           const canvas = document.createElement('canvas');
           let w = img.width, h = img.height;
-          if (w > h && w > maxSize) { h = (h * maxSize) / w; w = maxSize; }
-          else if (h > maxSize) { w = (w * maxSize) / h; h = maxSize; }
-          canvas.width = w; canvas.height = h;
+
+          if (!fullRes) {
+            const maxSize = 1200;
+            if (w > h && w > maxSize) { h = Math.round((h * maxSize) / w); w = maxSize; }
+            else if (h > maxSize) { w = Math.round((w * maxSize) / h); h = maxSize; }
+          }
+
+          canvas.width = w;
+          canvas.height = h;
           canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          cb(canvas.toDataURL('image/jpeg', 0.78).split(',')[1]);
+
+          if (!fullRes) {
+            cb(canvas.toDataURL('image/jpeg', 0.80).split(',')[1], 'image/jpeg');
+            return;
+          }
+
+          const qualities = [0.92, 0.85, 0.76, 0.65];
+          for (const q of qualities) {
+            const b64 = canvas.toDataURL('image/jpeg', q).split(',')[1];
+            if (b64.length <= 3800000) {
+              cb(b64, 'image/jpeg');
+              return;
+            }
+          }
+
+          const maxFallback = 3200;
+          if (w > h && w > maxFallback) { h = Math.round((h * maxFallback) / w); w = maxFallback; }
+          else if (h > maxFallback) { w = Math.round((w * maxFallback) / h); h = maxFallback; }
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          cb(canvas.toDataURL('image/jpeg', 0.82).split(',')[1], 'image/jpeg');
         };
         img.src = reader.result;
       };
@@ -1553,6 +1609,13 @@
       showModal(`
         <h3 class="font-bold text-lg mb-4">Настройки пары</h3>
         <div class="space-y-3 text-sm">
+          <div>
+            <label class="text-xs text-zinc-400">Качество фото (Альбом и Чат)</label>
+            <div class="grid grid-cols-2 gap-2 mt-1">
+              <button onclick="setFullResMode(true);openSettings()" class="py-2 rounded-xl border text-xs font-semibold ${state.fullResUpload ? 'bg-[#F06C6C] text-white border-[#F06C6C]' : 'border-black/10 dark:border-white/10 text-zinc-400'}">✨ Полный размер</button>
+              <button onclick="setFullResMode(false);openSettings()" class="py-2 rounded-xl border text-xs font-semibold ${!state.fullResUpload ? 'bg-zinc-900 text-white border-white/20' : 'border-black/10 dark:border-white/10 text-zinc-400'}">⚡ Сжатое (1200px)</button>
+            </div>
+          </div>
           <div><label class="text-xs text-zinc-400">Имя (синий)</label><input id="set-me" value="${esc(s.me_name)}" class="w-full mt-1 bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2" /></div>
           <div><label class="text-xs text-zinc-400">Имя (коралловый)</label><input id="set-partner" value="${esc(s.partner_name)}" class="w-full mt-1 bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2" /></div>
           <div><label class="text-xs text-zinc-400">Дата начала отношений</label><input id="set-date" type="date" value="${esc(s.start_date)}" class="w-full mt-1 bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2" /></div>
