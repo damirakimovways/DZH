@@ -19,7 +19,15 @@
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
-    .safe-bottom { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+    .safe-top {
+      padding-top: calc(env(safe-area-inset-top, 0px) + 14px) !important;
+    }
+    .safe-bottom {
+      padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
+    }
+    .safe-main-bottom {
+      padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+    }
     .hide-scrollbar::-webkit-scrollbar { display: none; }
     @keyframes popIn {
       from { opacity: 0; transform: scale(0.96); }
@@ -33,7 +41,7 @@
   <div id="root"></div>
 
   <div id="modal-backdrop" class="hidden fixed inset-0 z-50 bg-black/60 dark:bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeModal()">
-    <div id="modal-box" class="bg-white dark:bg-[#18181F] border border-black/[0.08] dark:border-white/10 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl max-h-[88vh] overflow-y-auto animate-pop" onclick="event.stopPropagation()">
+    <div id="modal-box" class="bg-white dark:bg-[#18181F] border border-black/[0.08] dark:border-white/10 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 safe-bottom shadow-2xl max-h-[88vh] overflow-y-auto animate-pop" onclick="event.stopPropagation()">
       <div class="w-10 h-1 bg-zinc-300 dark:bg-white/15 rounded-full mx-auto mb-4 sm:hidden"></div>
       <div id="modal-content"></div>
     </div>
@@ -42,7 +50,7 @@
   <script>
     let sb = null;
     let session = null;
-    let myRole = null; // 'me' | 'partner'
+    let myRole = null;
     const driveImageCache = {};
 
     const state = {
@@ -100,8 +108,6 @@
     function applyTheme() {
       const isDark = state.theme === 'dark';
       document.documentElement.classList.toggle('dark', isDark);
-      const meta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-      if (meta) meta.setAttribute('content', isDark ? 'black-translucent' : 'default');
     }
 
     function toggleTheme() {
@@ -143,7 +149,6 @@
       return role === 'me' ? state.settings.me_name : state.settings.partner_name;
     }
 
-    // --- ЗАПУСК И АВТОРИЗАЦИЯ ---
     async function initApp() {
       applyTheme();
       renderLoading('Подключение...');
@@ -258,7 +263,7 @@
 
     function renderLoading(msg) {
       document.getElementById('root').innerHTML = `
-        <div class="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <div class="min-h-[100dvh] flex flex-col items-center justify-center p-6 safe-top safe-bottom text-center space-y-3">
           <div class="flex items-center -space-x-2 animate-pulse">
             <span class="w-6 h-6 rounded-full bg-[#4EA4F6]"></span>
             <span class="w-6 h-6 rounded-full bg-[#F06C6C]"></span>
@@ -270,7 +275,7 @@
 
     function renderError(msg) {
       document.getElementById('root').innerHTML = `
-        <div class="min-h-screen flex items-center justify-center p-6">
+        <div class="min-h-[100dvh] flex items-center justify-center p-6 safe-top safe-bottom">
           <div class="max-w-sm w-full bg-white dark:bg-[#16161C] border border-rose-500/30 rounded-3xl p-6 text-center space-y-3">
             <p class="text-2xl">⚠️</p>
             <p class="text-sm text-rose-400">${esc(msg)}</p>
@@ -282,7 +287,7 @@
     function renderLogin() {
       applyTheme();
       document.getElementById('root').innerHTML = `
-        <div class="min-h-screen max-w-md mx-auto flex flex-col justify-center p-6">
+        <div class="min-h-[100dvh] max-w-md mx-auto flex flex-col justify-center p-6 safe-top safe-bottom">
           <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.08] rounded-3xl p-6 space-y-5 shadow-xl">
             <div class="flex items-center justify-between">
               <div>
@@ -314,7 +319,7 @@
 
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error) {
-       errEl.textContent = error.message;
+        errEl.textContent = error.message;
         errEl.classList.remove('hidden');
         return;
       }
@@ -324,7 +329,7 @@
 
     function renderRolePicker() {
       document.getElementById('root').innerHTML = `
-        <div class="min-h-screen max-w-md mx-auto flex items-center justify-center p-6">
+        <div class="min-h-[100dvh] max-w-md mx-auto flex items-center justify-center p-6 safe-top safe-bottom">
           <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.08] rounded-3xl p-6 w-full space-y-4 text-center">
             <h2 class="text-xl font-bold">Кто сейчас вошёл?</h2>
             <p class="text-xs text-zinc-400">Выберите один раз — приложение запомнит ваш аккаунт (${esc(session.user.email)})</p>
@@ -344,7 +349,6 @@
       await bootstrapAuthorized();
     }
 
-    // --- GOOGLE DRIVE API PROXY ---
     async function driveApi(payload) {
       const { data } = await sb.auth.getSession();
       const token = data.session?.access_token;
@@ -378,7 +382,6 @@
       return `<img referrerpolicy="no-referrer" src="${esc(src)}" onerror="fallbackDriveImg(this, '${esc(fileId || '')}')" class="${classes}" />`;
     }
 
-    // --- НАВИГАЦИЯ ---
     function setTab(tab) {
       state.activeTab = tab;
       state.activeListId = null;
@@ -399,7 +402,6 @@
     function openListDetail(id) { state.activeListId = id; render(); window.scrollTo({ top: 0 }); }
     function closeListDetail() { state.activeListId = null; render(); }
 
-    // --- РЕНДЕР ПРИЛОЖЕНИЯ ---
     function render() {
       applyTheme();
       if (!session || !myRole || !state.settings) return;
@@ -448,8 +450,8 @@
       else if (state.activeTab === 'more') bodyHtml = renderMore();
 
       document.getElementById('root').innerHTML = `
-        <div class="max-w-md mx-auto min-h-screen bg-[#F4F3F6] dark:bg-[#0B0B0F] relative flex flex-col pb-24 border-x border-black/[0.04] dark:border-white/[0.04] transition-colors duration-200">
-          <header class="sticky top-0 z-20 bg-[#F4F3F6]/90 dark:bg-[#0B0B0F]/90 backdrop-blur-xl px-4 pt-4 pb-3 flex items-center justify-between gap-2">
+        <div class="max-w-md mx-auto min-h-[100dvh] bg-[#F4F3F6] dark:bg-[#0B0B0F] relative flex flex-col safe-main-bottom border-x border-black/[0.04] dark:border-white/[0.04] transition-colors duration-200">
+          <header class="sticky top-0 z-20 bg-[#F4F3F6]/95 dark:bg-[#0B0B0F]/95 backdrop-blur-xl px-4 safe-top pb-3 flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">${headerLeft}</div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${headerPlus}
@@ -498,7 +500,6 @@
       `;
     }
 
-    // --- ЗАДАЧИ ---
     function renderTasks() {
       const open = state.tasks.filter(t => !t.done);
       const done = state.tasks.filter(t => t.done);
@@ -539,7 +540,6 @@
       `;
     }
 
-    // --- КАЛЕНДАРЬ ---
     function renderCalendar() {
       const now = new Date();
       const year = now.getFullYear(), month = now.getMonth();
@@ -587,7 +587,6 @@
       `;
     }
 
-    // --- СПИСКИ ---
     function renderLists() {
       if (state.activeListId !== null) {
         const list = state.lists.find(l => l.id === state.activeListId);
@@ -639,7 +638,6 @@
       `;
     }
 
-    // --- ЕЩЁ ---
     function renderMore() {
       if (!state.morePage) {
         const menuItems = [
@@ -682,10 +680,9 @@
       return '';
     }
 
-    // --- ЧАТ ---
     function renderChat() {
       return `
-        <div class="flex flex-col h-[calc(100vh-165px)]">
+        <div class="flex flex-col h-[calc(100dvh-165px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))]">
           <div id="chat-messages" class="flex-1 overflow-y-auto space-y-2.5 pr-1 pb-3 hide-scrollbar">
             ${state.messages.map(m => {
               const isMine = m.by_role === myRole;
@@ -745,7 +742,6 @@
       });
     }
 
-    // --- АЛЬБОМ ---
     function renderAlbum() {
       return `
         <div class="flex items-center justify-between">
@@ -828,7 +824,6 @@
       await reloadTable('album');
     }
 
-    // --- ФАЙЛЫ ---
     function renderFiles() {
       if (!state.filesUnlocked) {
         return `
@@ -916,7 +911,6 @@
       await reloadTable('files');
     }
 
-    // --- ХОТЕЛКИ, БЮДЖЕТ, КАРТЫ, ВОПРОС ДНЯ, КАПСУЛЫ, ГОЛОСОВАНИЯ ---
     function renderWishlist() {
       const target = state.wishlistFilter;
       const items = state.wishes.filter(w => w.owner === target);
@@ -1125,7 +1119,6 @@
       `;
     }
 
-    // --- МУТАЦИИ SUPABASE ---
     async function deleteRow(table, id) { await sb.from(table).delete().eq('id', id); await reloadTable(table); }
     async function toggleTask(id, done) { await sb.from('tasks').update({ done }).eq('id', id); await reloadTable('tasks'); }
     async function toggleReserveWish(id, currentlyReserved) {
@@ -1177,7 +1170,6 @@
       await reloadTable('polls');
     }
 
-    // --- СЖАТИЕ ФОТО ---
     function compressImage(file, maxSize, cb) {
       const reader = new FileReader();
       reader.onload = () => {
@@ -1196,7 +1188,6 @@
       reader.readAsDataURL(file);
     }
 
-    // --- МОДАЛКИ ---
     function showModal(html) { document.getElementById('modal-content').innerHTML = html; document.getElementById('modal-backdrop').classList.remove('hidden'); }
     function closeModal() { document.getElementById('modal-backdrop').classList.add('hidden'); }
 
