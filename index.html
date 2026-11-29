@@ -75,21 +75,9 @@
     let liveTimerInterval = null;
 
     const zoomState = {
-      scale: 1,
-      x: 0,
-      y: 0,
-      startDist: 0,
-      startScale: 1,
-      startX: 0,
-      startY: 0,
-      isPanning: false,
-      isPinching: false,
-      lastTap: 0,
-      swipeStartX: 0,
-      swipeDragX: 0,
-      isSwiping: false,
-      isAnimating: false,
-      moved: false
+      scale: 1, x: 0, y: 0, startDist: 0, startScale: 1, startX: 0, startY: 0,
+      isPanning: false, isPinching: false, lastTap: 0, swipeStartX: 0, swipeDragX: 0,
+      isSwiping: false, isAnimating: false, moved: false
     };
 
     function getTodayIso() {
@@ -105,6 +93,8 @@
       activeListId: null,
       morePage: null,
       activeGame: null,
+      durakSelectedCard: null,
+      battleshipView: 'attack', // 'attack' | 'my'
       wishlistFilter: 'partner',
       filesUnlocked: false,
       uploading: false,
@@ -245,7 +235,6 @@
       return Math.round((target - today) / 86400000);
     }
 
-    // --- РАСЧЁТ ТОЧНОГО ВРЕМЕНИ ВМЕСТЕ ДО СЕКУНДЫ ---
     function calculateTimeTogether(startDateStr) {
       if (!startDateStr) return null;
       let start = new Date(startDateStr);
@@ -295,18 +284,9 @@
       const seconds = remSec % 60;
 
       return {
-        years,
-        months,
-        days,
-        hours,
-        minutes,
-        seconds,
-        totalDays,
-        totalHours,
-        totalMinutes,
-        totalSeconds,
-        startDate: start,
-        isFuture: false
+        years, months, days, hours, minutes, seconds,
+        totalDays, totalHours, totalMinutes, totalSeconds,
+        startDate: start, isFuture: false
       };
     }
 
@@ -810,7 +790,6 @@
       `;
     }
 
-    // --- ОБНОВЛЕНИЕ ЖИВОГО СЧЁТЧИКА КАЖДУЮ СЕКУНДУ (БЕЗ ПЕРЕРИСОВКИ СТРАНИЦЫ) ---
     function updateLiveTimer() {
       if (!document.getElementById('timer-sec')) return;
       const t = calculateTimeTogether(state.settings?.start_date || '2024-05-14T00:00');
@@ -836,7 +815,6 @@
       if (elTotalDays) elTotalDays.textContent = fmtNum(t.totalDays);
     }
 
-    // --- ВКЛАДКА ЗАДАЧИ С ЖИВЫМ ТАЙМЕРОМ ---
     function renderTasks() {
       const open = state.tasks.filter(t => !t.done);
       const done = state.tasks.filter(t => t.done);
@@ -845,7 +823,6 @@
       const fmtNum = n => new Intl.NumberFormat('ru-RU').format(n);
 
       return `
-        <!-- Живой премиум-счётчик отношений -->
         <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-5 shadow-sm space-y-4">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
@@ -859,7 +836,6 @@
             </button>
           </div>
 
-          <!-- Сетка живых единиц времени (Секунды меняются каждую секунду!) -->
           <div class="grid ${t.years > 0 ? 'grid-cols-5' : 'grid-cols-4'} gap-1.5 text-center">
             ${t.years > 0 ? `
               <div class="bg-zinc-100/80 dark:bg-[#0B0B0F] border border-black/[0.04] dark:border-white/[0.04] rounded-2xl p-2.5 flex flex-col justify-center">
@@ -891,14 +867,12 @@
             </div>
           </div>
 
-          <!-- Строка общего отсчёта секунд в реальном времени -->
           <div class="flex items-center justify-between pt-1 border-t border-black/[0.05] dark:border-white/[0.05] text-[11px] text-zinc-400">
             <span>Всего: <span id="timer-total-days" class="font-bold text-zinc-800 dark:text-zinc-200">${fmtNum(t.totalDays)}</span> дн.</span>
             <span>⏱️ <span id="timer-total-sec" class="font-mono font-bold text-zinc-800 dark:text-zinc-200">${fmtNum(t.totalSeconds)}</span> сек.</span>
           </div>
         </div>
 
-        <!-- Заголовок задач + кнопка -->
         <div class="flex items-center justify-between pt-1 px-1">
           <p class="text-xs font-bold uppercase tracking-wider text-zinc-400">Список задач</p>
           <button onclick="openAddTaskModal()" class="bg-[#F06C6C] hover:bg-[#e65b5b] text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl transition">+ Новая задача</button>
@@ -932,7 +906,6 @@
       `;
     }
 
-    // --- МОДАЛКА ТОЧНОГО ВРЕМЕНИ НАЧАЛА ОТНОШЕНИЙ ---
     function openEditStartDateModal() {
       const current = state.settings?.start_date || '2024-05-14T00:00';
       let d = new Date(current);
@@ -959,7 +932,6 @@
       render();
     }
 
-    // --- ИНТЕРАКТИВНЫЙ СВАЙПАЕМЫЙ КАЛЕНДАРЬ ---
     function setCalMode(mode) {
       state.calMode = mode;
       const sel = parseLocalDate(state.calSelectedDate);
@@ -1198,885 +1170,984 @@
       `;
     }
 
-    function renderMore() {
-      if (!state.morePage) {
-        const menuItems = [
-          { id: 'chat', label: 'Чат', badge: state.messages.length ? `${state.messages.length}` : '', icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>` },
-          { id: 'album', label: 'Альбом', badge: state.album.length ? `+${state.album.length}` : '', badgeCoral: true, icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>` },
-          { id: 'wishlist', label: 'Хотелки', badge: state.wishes.length ? `${state.wishes.length}` : '', icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/>` },
-          { id: 'budget', label: 'Бюджет', icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>` },
-          { id: 'files', label: 'Файлы', icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>` },
-          { id: 'cards', label: 'Карты', icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z"/>` },
-          { id: 'question', label: 'Вопрос дня', icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>` },
-          { id: 'games', label: 'Игры', dot: true, icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>` },
-          { id: 'capsule', label: 'Капсула времени', icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>` },
-          { id: 'polls', label: 'Голосование', icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>` }
-        ];
+    // --- СЕКЦИЯ ИГР С ОНЛАЙН ДУЭЛЯМИ И СЧЁТОМ ---
+    function getGameStats() {
+      const gs = state.settings?.games_state || {};
+      if (!gs.stats) {
+        gs.stats = {
+          tictactoe: { me: 0, partner: 0, draws: 0 },
+          battleship: { me: 0, partner: 0 },
+          durak: { me: 0, partner: 0 }
+        };
+      }
+      return gs.stats;
+    }
+
+    async function recordGameWin(gameKey, winnerRole) {
+      const gs = { ...(state.settings?.games_state || {}) };
+      if (!gs.stats) gs.stats = { tictactoe: { me: 0, partner: 0, draws: 0 }, battleship: { me: 0, partner: 0 }, durak: { me: 0, partner: 0 } };
+      if (!gs.stats[gameKey]) gs.stats[gameKey] = { me: 0, partner: 0 };
+      if (winnerRole === 'draw') {
+        gs.stats[gameKey].draws = (gs.stats[gameKey].draws || 0) + 1;
+      } else if (winnerRole === 'me' || winnerRole === 'partner') {
+        gs.stats[gameKey][winnerRole] = (gs.stats[gameKey][winnerRole] || 0) + 1;
+      }
+      await updateGames({ stats: gs.stats });
+    }
+
+    async function resetGameStats() {
+      if (!confirm('Сбросить весь счёт в играх?')) return;
+      const emptyStats = {
+        tictactoe: { me: 0, partner: 0, draws: 0 },
+        battleship: { me: 0, partner: 0 },
+        durak: { me: 0, partner: 0 }
+      };
+      await updateGames({ stats: emptyStats });
+    }
+
+    // --- КРЕСТИКИ-НОЛИКИ ---
+    function checkTicTacToeWinner(b) {
+      const lines = [
+        [0,1,2],[3,4,5],[6,7,8],
+        [0,3,6],[1,4,7],[2,5,8],
+        [0,4,8],[2,4,6]
+      ];
+      for (const [x, y, z] of lines) {
+        if (b[x] && b[x] === b[y] && b[x] === b[z]) return { winner: b[x], line: [x, y, z] };
+      }
+      if (b.every(c => c !== null)) return { winner: 'draw', line: [] };
+      return null;
+    }
+
+    async function resetTicTacToe() {
+      const gs = state.settings?.games_state || {};
+      const nextStarter = gs.tictactoe?.lastStarter === 'me' ? 'partner' : 'me';
+      await updateGames({
+        tictactoe: {
+          board: Array(9).fill(null),
+          turn: nextStarter,
+          lastStarter: nextStarter,
+          winner: null
+        }
+      });
+    }
+
+    async function makeTicTacToeMove(idx) {
+      const gs = state.settings?.games_state || {};
+      const ttt = gs.tictactoe || { board: Array(9).fill(null), turn: 'me', winner: null };
+      if (ttt.winner || ttt.board[idx] !== null) return;
+      if (ttt.turn !== myRole) {
+        alert(`Сейчас ход ${getUserLabel(ttt.turn)}!`);
+        return;
+      }
+
+      const nextBoard = [...ttt.board];
+      nextBoard[idx] = myRole;
+      const res = checkTicTacToeWinner(nextBoard);
+      const nextTurn = myRole === 'me' ? 'partner' : 'me';
+      const winner = res ? res.winner : null;
+
+      await updateGames({
+        tictactoe: {
+          ...ttt,
+          board: nextBoard,
+          turn: nextTurn,
+          winner
+        }
+      });
+
+      if (winner) {
+        await recordGameWin('tictactoe', winner);
+      }
+    }
+
+    function renderTicTacToeGame() {
+      const gs = state.settings?.games_state || {};
+      const ttt = gs.tictactoe || { board: Array(9).fill(null), turn: 'me', winner: null };
+      const stats = getGameStats().tictactoe || { me: 0, partner: 0, draws: 0 };
+      const checkRes = checkTicTacToeWinner(ttt.board);
+      const isMyTurn = ttt.turn === myRole && !ttt.winner;
+
+      return `
+        <div class="space-y-4">
+          <!-- Счёт мини-игры -->
+          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-3.5 flex items-center justify-between text-xs font-semibold">
+            <span class="text-[#4EA4F6]">${esc(state.settings.me_name)}: ${stats.me || 0}</span>
+            <span class="text-zinc-400">Ничьих: ${stats.draws || 0}</span>
+            <span class="text-[#F06C6C]">${esc(state.settings.partner_name)}: ${stats.partner || 0}</span>
+          </div>
+
+          <!-- Поле 3x3 -->
+          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-5 space-y-4 text-center">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-zinc-400">
+                ${ttt.winner
+                  ? (ttt.winner === 'draw' ? '🤝 Ничья!' : `🎉 Победил(а) ${getUserLabel(ttt.winner)}!`)
+                  : (isMyTurn ? '👉 Ваш ход (крестик)' : `⏳ Ходит ${getUserLabel(ttt.turn)}...`)}
+              </span>
+              <button onclick="resetTicTacToe()" class="text-xs text-[#4EA4F6] font-medium">Новая игра</button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2.5 max-w-[280px] mx-auto aspect-square">
+              ${ttt.board.map((cell, idx) => {
+                const isHighlight = checkRes && checkRes.line.includes(idx);
+                return `
+                  <button onclick="makeTicTacToeMove(${idx})" class="rounded-2xl border text-3xl font-extrabold flex items-center justify-center transition active:scale-95 ${
+                    isHighlight
+                      ? 'bg-emerald-500/20 border-emerald-500/50'
+                      : 'bg-zinc-100 dark:bg-[#0B0B0F] border-black/10 dark:border-white/10'
+                  }">
+                    ${cell === 'me'
+                      ? '<span class="text-[#4EA4F6]">✕</span>'
+                      : cell === 'partner'
+                        ? '<span class="text-[#F06C6C]">○</span>'
+                        : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // --- МОРСКОЙ БОЙ (ПОЛЕ 6x6) ---
+    function generateRandomFleet6x6() {
+      const fleetSizes = [3, 2, 1, 1];
+      const occupied = new Set();
+      const ships = [];
+
+      for (const size of fleetSizes) {
+        let placed = false;
+        let attempts = 0;
+        while (!placed && attempts < 150) {
+          attempts++;
+          const horiz = Math.random() < 0.5;
+          const r = Math.floor(Math.random() * (horiz ? 6 : 6 - size + 1));
+          const c = Math.floor(Math.random() * (horiz ? 6 - size + 1 : 6));
+          const coords = [];
+          for (let i = 0; i < size; i++) {
+            coords.push({ r: horiz ? r : r + i, c: horiz ? c + i : c });
+          }
+
+          const hasOverlap = coords.some(pt => occupied.has(`${pt.r},${pt.c}`));
+          if (!hasOverlap) {
+            coords.forEach(pt => occupied.add(`${pt.r},${pt.c}`));
+            ships.push(coords);
+            placed = true;
+          }
+        }
+      }
+      return ships;
+    }
+
+    async function resetBattleship() {
+      await updateGames({
+        battleship: {
+          stage: 'placement',
+          ready: { me: false, partner: false },
+          ships: { me: generateRandomFleet6x6(), partner: generateRandomFleet6x6() },
+          shots: { me: [], partner: [] },
+          turn: 'me',
+          winner: null
+        }
+      });
+    }
+
+    async function randomizeMyBattleshipFleet() {
+      const gs = state.settings?.games_state || {};
+      const bs = gs.battleship || {};
+      const ships = { ...(bs.ships || {}) };
+      ships[myRole] = generateRandomFleet6x6();
+      const ready = { ...(bs.ready || {}), [myRole]: false };
+      await updateGames({ battleship: { ...bs, ships, ready } });
+    }
+
+    async function confirmBattleshipReady() {
+      const gs = state.settings?.games_state || {};
+      const bs = gs.battleship || {};
+      const ready = { ...(bs.ready || {}), [myRole]: true };
+      const bothReady = ready.me && ready.partner;
+      await updateGames({
+        battleship: {
+          ...bs,
+          ready,
+          stage: bothReady ? 'battle' : 'placement'
+        }
+      });
+    }
+
+    async function makeBattleshipShot(r, c) {
+      const gs = state.settings?.games_state || {};
+      const bs = gs.battleship;
+      if (!bs || bs.stage !== 'battle' || bs.winner) return;
+      if (bs.turn !== myRole) {
+        alert(`Сейчас ход ${getUserLabel(bs.turn)}!`);
+        return;
+      }
+
+      const enemyRole = myRole === 'me' ? 'partner' : 'me';
+      const myShots = bs.shots?.[myRole] || [];
+      if (myShots.some(s => s.r === r && s.c === c)) return;
+
+      const enemyShips = bs.ships?.[enemyRole] || [];
+      const isHit = enemyShips.some(ship => ship.some(pt => pt.r === r && pt.c === c));
+      const nextShots = [...myShots, { r, c, hit: isHit }];
+
+      // Проверка победы (все 7 клеток врага подбиты)
+      const totalEnemyCells = enemyShips.reduce((acc, s) => acc + s.length, 0);
+      const hitsCount = nextShots.filter(s => s.hit).length;
+      const isWin = hitsCount >= totalEnemyCells;
+
+      const nextTurn = isHit ? myRole : enemyRole; // При попадании игрок стреляет снова
+      const shotsObj = { ...(bs.shots || {}), [myRole]: nextShots };
+
+      await updateGames({
+        battleship: {
+          ...bs,
+          shots: shotsObj,
+          turn: isWin ? bs.turn : nextTurn,
+          winner: isWin ? myRole : null,
+          stage: isWin ? 'finished' : 'battle'
+        }
+      });
+
+      if (isWin) {
+        await recordGameWin('battleship', myRole);
+      }
+    }
+
+    function renderBattleshipGame() {
+      const gs = state.settings?.games_state || {};
+      if (!gs.battleship) {
         return `
-          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden">
-            ${menuItems.map(item => `
-              <button onclick="openMorePage('${item.id}')" class="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition text-left">
-                <svg class="w-6 h-6 text-zinc-400 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">${item.icon}</svg>
-                <span class="flex-1 text-[15px] font-medium">${item.label}</span>
-                ${item.badge ? `<span class="text-xs font-semibold ${item.badgeCoral ? 'text-[#F06C6C]' : 'text-zinc-400'}">${item.badge}</span>` : ''}
-                ${item.dot ? `<span class="w-2 h-2 rounded-full bg-[#F06C6C]"></span>` : ''}
-                <svg class="w-4 h-4 text-zinc-400 dark:text-zinc-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-              </button>
-            `).join('')}
+          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-6 text-center space-y-4">
+            <p class="text-4xl">🚢</p>
+            <h3 class="font-bold text-lg">Морской бой 6×6</h3>
+            <p class="text-xs text-zinc-400">Быстрая дуэль флотов для двоих. Начните партию!</p>
+            <button onclick="resetBattleship()" class="w-full bg-[#4EA4F6] text-white font-semibold py-3 rounded-2xl">Начать бой</button>
           </div>
         `;
       }
 
-      if (state.morePage === 'chat') return renderChat();
-      if (state.morePage === 'album') return renderAlbum();
-      if (state.morePage === 'wishlist') return renderWishlist();
-      if (state.morePage === 'budget') return renderBudget();
-      if (state.morePage === 'files') return renderFiles();
-      if (state.morePage === 'cards') return renderCards();
-      if (state.morePage === 'question') return renderQuestionOfDay();
-      if (state.morePage === 'games') return renderGames();
-      if (state.morePage === 'capsule') return renderCapsules();
-      if (state.morePage === 'polls') return renderPolls();
-      return '';
-    }
+      const bs = gs.battleship;
+      const stats = getGameStats().battleship || { me: 0, partner: 0 };
+      const enemyRole = myRole === 'me' ? 'partner' : 'me';
+      const myReady = bs.ready?.[myRole] || false;
+      const partnerReady = bs.ready?.[enemyRole] || false;
+      const myShips = bs.ships?.[myRole] || [];
+      const myShots = bs.shots?.[myRole] || [];
+      const enemyShotsOnMe = bs.shots?.[enemyRole] || [];
+      const isMyTurn = bs.turn === myRole && bs.stage === 'battle' && !bs.winner;
 
-    function renderChat() {
       return `
-        <div class="flex flex-col h-[calc(100dvh-175px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))]">
-          <div id="chat-messages" class="flex-1 overflow-y-auto space-y-2.5 pr-1 pb-3 hide-scrollbar">
-            ${state.messages.map(m => {
-              const isMine = m.by_role === myRole;
-              const bubbleBg = m.by_role === 'me' ? 'bg-[#4EA4F6] text-white' : 'bg-[#F06C6C] text-white';
-              return `
-                <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
-                  <div class="max-w-[78%] rounded-2xl px-3.5 py-2.5 ${isMine ? `${bubbleBg} rounded-br-sm` : 'bg-white dark:bg-[#1D1D25] border border-black/[0.06] dark:border-none rounded-bl-sm'}">
-                    ${m.img_url ? driveImgTag(m.img_url, m.drive_file_id, 'rounded-xl mb-1.5 max-h-52 object-cover bg-black/10') : ''}
-                    ${m.text ? `<p class="text-sm leading-snug">${esc(m.text)}</p>` : ''}
-                    <p class="text-[10px] opacity-65 text-right mt-1">${esc(m.time_label)}</p>
-                  </div>
+        <div class="space-y-4">
+          <!-- Счёт -->
+          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-3.5 flex items-center justify-between text-xs font-semibold">
+            <span class="text-[#4EA4F6]">${esc(state.settings.me_name)}: ${stats.me || 0}</span>
+            <button onclick="resetBattleship()" class="text-zinc-400 hover:text-white">Новый бой</button>
+            <span class="text-[#F06C6C]">${esc(state.settings.partner_name)}: ${stats.partner || 0}</span>
+          </div>
+
+          <!-- Фаза расстановки -->
+          ${bs.stage === 'placement' ? `
+            <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-5 space-y-4 text-center">
+              <h3 class="font-bold text-base">Расстановка флота ⚓</h3>
+              <p class="text-xs text-zinc-400">
+                ${myReady ? `⏳ Вы готовы! Ждём ${getUserLabel(enemyRole)}...` : 'Нажмите «Случайный флот», чтобы переставить корабли, и подтвердите готовность.'}
+              </p>
+
+              <!-- Сетка 6x6 моих кораблей -->
+              <div class="grid grid-cols-6 gap-1 max-w-[270px] mx-auto aspect-square">
+                ${Array(36).fill(0).map((_, i) => {
+                  const r = Math.floor(i / 6), c = i % 6;
+                  const isShip = myShips.some(s => s.some(pt => pt.r === r && pt.c === c));
+                  return `<div class="rounded-lg aspect-square flex items-center justify-center font-bold text-sm ${isShip ? 'bg-[#4EA4F6] text-white shadow-xs' : 'bg-zinc-100 dark:bg-[#0B0B0F] border border-black/5 dark:border-white/5'}">${isShip ? '🚢' : ''}</div>`;
+                }).join('')}
+              </div>
+
+              ${!myReady ? `
+                <div class="flex gap-2 pt-1">
+                  <button onclick="randomizeMyBattleshipFleet()" class="flex-1 py-2.5 rounded-xl border border-white/10 text-xs font-semibold">🎲 Случайный флот</button>
+                  <button onclick="confirmBattleshipReady()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 text-white text-xs font-semibold">✓ Я готов(а)!</button>
                 </div>
-              `;
-            }).join('') || '<p class="text-center text-xs text-zinc-400 py-10">Напишите первое сообщение 🤍</p>'}
-          </div>
-          <div class="pt-2 border-t border-black/[0.08] dark:border-white/[0.08] flex items-center gap-2">
-            <label class="w-9 h-9 rounded-full bg-white dark:bg-[#18181F] border border-black/10 dark:border-white/10 flex items-center justify-center cursor-pointer shrink-0">
-              📷
-              <input type="file" accept="image/*" class="hidden" onchange="sendChatPhoto(event)" />
-            </label>
-            <input id="chat-input" onkeydown="if(event.key==='Enter') sendMessage()" placeholder="Сообщение..." class="flex-1 bg-white dark:bg-[#18181F] border border-black/10 dark:border-white/10 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-[#4EA4F6]" />
-            <button onclick="sendMessage()" class="w-9 h-9 rounded-full bg-[#4EA4F6] text-white flex items-center justify-center font-bold shrink-0">↑</button>
-          </div>
-        </div>
-      `;
-    }
+              ` : `
+                <p class="text-xs text-emerald-500 font-semibold">Ваш флот на боевых позициях ✓</p>
+              `}
+            </div>
+          ` : ''}
 
-    async function sendMessage() {
-      const inp = document.getElementById('chat-input');
-      const text = inp.value.trim();
-      if (!text) return;
-      inp.value = '';
-      const now = new Date();
-      const time_label = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-      await sb.from('messages').insert({ by_role: myRole, text, time_label });
-      await reloadTable('messages');
-    }
-
-    function sendChatPhoto(e) {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-      state.uploading = true;
-      state.uploadPct = 5;
-      state.uploadLabel = state.fullResUpload ? 'Готовим полный размер...' : 'Сжимаем фото...';
-      render();
-
-      prepareImageForUpload(file, state.fullResUpload, async (base64Pure, mimeType) => {
-        const ext = mimeType === 'image/png' ? 'png' : 'jpg';
-        setUploadProgress(10, 'Отправка фото...');
-        const res = await driveUploadWithProgress({
-          action: 'upload',
-          base64: base64Pure,
-          mimeType,
-          fileName: `chat_${Date.now()}.${ext}`,
-          isPrivate: false
-        });
-        if (!res.ok) {
-          state.uploading = false;
-          render();
-          alert('Ошибка загрузки на Google Диск: ' + res.error);
-          return;
-        }
-        setUploadProgress(96, 'Отправляем в чат...');
-        const now = new Date();
-        const time_label = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-        await sb.from('messages').insert({ by_role: myRole, text: '', drive_file_id: res.fileId, img_url: res.viewUrl, time_label });
-        setUploadProgress(100, 'Готово!');
-        await new Promise(r => setTimeout(r, 300));
-        state.uploading = false;
-        await reloadTable('messages');
-      });
-    }
-
-    async function extractPhotoMetadata(file) {
-      const meta = {
-        takenIso: null,
-        takenSource: 'none',
-        camera: '',
-        width: 0,
-        height: 0,
-        iso: null,
-        fNumber: null,
-        exposure: '',
-        lat: null,
-        lon: null,
-        fileSizeMb: (file.size / (1024 * 1024)).toFixed(2)
-      };
-
-      try {
-        if (window.exifr) {
-          const exif = await window.exifr.parse(file, true);
-          if (exif) {
-            const dt = exif.DateTimeOriginal || exif.CreateDate || exif.DateCreated || exif.ModifyDate;
-            if (dt instanceof Date && !isNaN(dt.getTime())) {
-              meta.takenIso = dt.toISOString();
-              meta.takenSource = 'exif';
-            }
-            const make = (exif.Make || '').trim();
-            const model = (exif.Model || '').trim();
-            if (model) {
-              meta.camera = model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`.trim();
-            }
-            if (exif.ExifImageWidth && exif.ExifImageHeight) {
-              meta.width = exif.ExifImageWidth;
-              meta.height = exif.ExifImageHeight;
-            }
-            if (exif.ISO) meta.iso = exif.ISO;
-            if (exif.FNumber) meta.fNumber = exif.FNumber;
-            if (exif.ExposureTime) {
-              meta.exposure = exif.ExposureTime < 1 ? `1/${Math.round(1 / exif.ExposureTime)}с` : `${exif.ExposureTime}с`;
-            }
-            if (typeof exif.latitude === 'number' && typeof exif.longitude === 'number') {
-              meta.lat = Number(exif.latitude.toFixed(6));
-              meta.lon = Number(exif.longitude.toFixed(6));
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('EXIF parse skipped:', err);
-      }
-
-      if (!meta.takenIso && file.lastModified) {
-        const fd = new Date(file.lastModified);
-        if (Math.abs(Date.now() - fd.getTime()) > 120000) {
-          meta.takenIso = fd.toISOString();
-          meta.takenSource = 'file';
-        }
-      }
-
-      return meta;
-    }
-
-    function renderAlbum() {
-      return `
-        <div class="flex items-center justify-between">
-          <p class="text-xs text-zinc-500 dark:text-zinc-400">По дате съёмки (${state.album.length} фото)</p>
-          <label class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer">
-            + Добавить фото
-            <input type="file" accept="image/*" class="hidden" onchange="uploadAlbumPhoto(event)" />
-          </label>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          ${state.album.map(item => {
-            const likesCount = (item.likes || []).length;
-            const commentsCount = (item.comments || []).length;
-            return `
-              <div onclick="openGallery(${item.id})" class="cursor-pointer rounded-2xl overflow-hidden bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] aspect-square relative">
-                ${driveImgTag(item.img_url, item.drive_file_id, 'w-full h-full object-cover')}
-                ${(likesCount || commentsCount) ? `
-                  <div class="absolute top-2 right-2 flex items-center gap-1.5 bg-black/55 backdrop-blur-md px-2 py-0.5 rounded-full text-[10px] text-white font-medium">
-                    ${likesCount ? `<span>❤️ ${likesCount}</span>` : ''}
-                    ${commentsCount ? `<span>💬 ${commentsCount}</span>` : ''}
-                  </div>
-                ` : ''}
-                <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5">
-                  <p class="text-xs font-semibold text-white truncate">${esc(item.caption)}</p>
-                  <p class="text-[10px] text-zinc-300">${esc(item.date_label)}</p>
+          <!-- Фаза сражения -->
+          ${bs.stage === 'battle' || bs.stage === 'finished' ? `
+            <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-5 space-y-4 text-center">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold ${isMyTurn ? 'text-[#4EA4F6]' : 'text-zinc-400'}">
+                  ${bs.winner
+                    ? `🏆 Победил(а) ${getUserLabel(bs.winner)}!`
+                    : (isMyTurn ? '🎯 ВАШ ВЫСТРЕЛ' : `⏳ Стреляет ${getUserLabel(bs.turn)}...`)}
+                </span>
+                <div class="flex gap-1 text-[11px] font-semibold">
+                  <button onclick="state.battleshipView='attack';render()" class="px-2.5 py-1 rounded-lg ${state.battleshipView==='attack' ? 'bg-[#4EA4F6] text-white' : 'text-zinc-400'}">Атака</button>
+                  <button onclick="state.battleshipView='my';render()" class="px-2.5 py-1 rounded-lg ${state.battleshipView==='my' ? 'bg-[#F06C6C] text-white' : 'text-zinc-400'}">Мой флот</button>
                 </div>
               </div>
-            `;
-          }).join('') || '<p class="col-span-2 text-center text-xs text-zinc-400 py-10">Добавьте ваше первое фото в альбом 📷</p>'}
+
+              ${state.battleshipView === 'attack' ? `
+                <!-- Сетка стрельбы по врагу -->
+                <p class="text-[11px] text-zinc-400">Нажимайте по клеткам вражеских вод:</p>
+                <div class="grid grid-cols-6 gap-1 max-w-[270px] mx-auto aspect-square">
+                  ${Array(36).fill(0).map((_, i) => {
+                    const r = Math.floor(i / 6), c = i % 6;
+                    const shot = myShots.find(s => s.r === r && s.c === c);
+                    return `
+                      <button onclick="makeBattleshipShot(${r}, ${c})" ${shot || !isMyTurn ? 'disabled' : ''} class="rounded-lg aspect-square flex items-center justify-center font-bold text-base transition ${
+                        shot
+                          ? (shot.hit ? 'bg-rose-500 text-white' : 'bg-sky-500/15 text-sky-400')
+                          : 'bg-zinc-100 dark:bg-[#0B0B0F] border border-black/5 dark:border-white/5 active:scale-95'
+                      }">
+                        ${shot ? (shot.hit ? '💥' : '•') : ''}
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              ` : `
+                <!-- Мой флот и выстрелы врага -->
+                <p class="text-[11px] text-zinc-400">Ваши корабли и попадания ${getUserLabel(enemyRole)}:</p>
+                <div class="grid grid-cols-6 gap-1 max-w-[270px] mx-auto aspect-square">
+                  ${Array(36).fill(0).map((_, i) => {
+                    const r = Math.floor(i / 6), c = i % 6;
+                    const isShip = myShips.some(s => s.some(pt => pt.r === r && pt.c === c));
+                    const shot = enemyShotsOnMe.find(s => s.r === r && s.c === c);
+                    return `
+                      <div class="rounded-lg aspect-square flex items-center justify-center font-bold text-sm ${
+                        shot
+                          ? (shot.hit ? 'bg-rose-600 text-white' : 'bg-sky-500/20 text-sky-400')
+                          : (isShip ? 'bg-[#4EA4F6]/40 border border-[#4EA4F6] text-white' : 'bg-zinc-100 dark:bg-[#0B0B0F] border border-black/5 dark:border-white/5')
+                      }">
+                        ${shot ? (shot.hit ? '💥' : '•') : (isShip ? '🚢' : '')}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `}
+            </div>
+          ` : ''}
         </div>
       `;
     }
 
-    async function uploadAlbumPhoto(e) {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-      if (pendingAlbumPreviewUrl) URL.revokeObjectURL(pendingAlbumPreviewUrl);
-      pendingAlbumFile = file;
-      pendingAlbumPreviewUrl = URL.createObjectURL(file);
-      showModal(`<p class="text-center py-6 text-sm text-zinc-400">Читаем исходные данные фото...</p>`);
-      pendingAlbumMeta = await extractPhotoMetadata(file);
-      renderAlbumUploadModal();
+    // --- ПОДКИДНОЙ ДУРАК (ОНЛАЙН 36 КАРТ) ---
+    function buildDurakDeck() {
+      const suits = ['♠', '♣', '♥', '♦'];
+      const ranks = [
+        { r: '6', v: 6 }, { r: '7', v: 7 }, { r: '8', v: 8 }, { r: '9', v: 9 },
+        { r: '10', v: 10 }, { r: 'В', v: 11 }, { r: 'Д', v: 12 }, { r: 'К', v: 13 }, { r: 'Т', v: 14 }
+      ];
+      const deck = [];
+      let id = 1;
+      for (const s of suits) {
+        for (const r of ranks) {
+          deck.push({ id: id++, suit: s, rank: r.r, val: r.v });
+        }
+      }
+      // Перемешиваем
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
     }
 
-    function renderAlbumUploadModal() {
-      const existingCap = document.getElementById('album-cap')?.value || '';
-      const existingDt = document.getElementById('album-taken-dt')?.value;
-      const meta = pendingAlbumMeta || {};
-      const defaultDate = meta.takenIso ? new Date(meta.takenIso) : new Date();
-      const dtInputVal = existingDt || toLocalDateTimeInput(defaultDate);
-      const sizeMb = pendingAlbumFile ? (pendingAlbumFile.size / (1024 * 1024)).toFixed(1) : '0';
+    async function startDurakGame() {
+      const deck = buildDurakDeck();
+      const meHand = deck.splice(0, 6);
+      const partnerHand = deck.splice(0, 6);
+      const trump = deck[deck.length - 1]; // Козырная карта
 
-      const sourceNote = meta.takenSource === 'exif'
-        ? `<span class="text-emerald-500">✓ Дата найдена в фото (EXIF)</span>`
-        : meta.takenSource === 'file'
-          ? `<span class="text-amber-500">Дата из свойств файла (проверьте)</span>`
-          : `<span class="text-zinc-400">EXIF не найден (можно указать дату вручную)</span>`;
-
-      showModal(`
-        <h3 class="font-bold text-lg mb-3">Добавить в альбом</h3>
-        <img src="${pendingAlbumPreviewUrl}" onload="if(pendingAlbumMeta && !pendingAlbumMeta.width){pendingAlbumMeta.width=this.naturalWidth;pendingAlbumMeta.height=this.naturalHeight;}" class="w-full max-h-44 object-cover rounded-2xl mb-3 bg-black/10" />
-
-        <div class="grid grid-cols-2 gap-2 bg-zinc-100 dark:bg-[#0E0E13] p-1 rounded-xl text-xs font-semibold mb-3">
-          <button onclick="setFullResMode(true);renderAlbumUploadModal()" class="py-2 rounded-lg transition ${state.fullResUpload ? 'bg-[#F06C6C] text-white shadow-xs' : 'text-zinc-500'}">✨ Полный размер (${sizeMb} МБ)</button>
-          <button onclick="setFullResMode(false);renderAlbumUploadModal()" class="py-2 rounded-lg transition ${!state.fullResUpload ? 'bg-zinc-900 text-white dark:bg-white/15' : 'text-zinc-500'}">⚡ Сжатое (1200px)</button>
-        </div>
-
-        <div class="mb-3 space-y-1">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="text-zinc-400">Когда снято</span>
-            ${sourceNote}
-          </div>
-          <input id="album-taken-dt" type="datetime-local" value="${esc(dtInputVal)}" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2 text-sm" />
-        </div>
-
-        ${meta.camera || meta.lat ? `
-          <div class="mb-3 px-3 py-2 rounded-xl bg-zinc-100/80 dark:bg-white/[0.04] text-[11px] text-zinc-400 flex flex-wrap gap-x-3 gap-y-1">
-            ${meta.camera ? `<span>📷 ${esc(meta.camera)}</span>` : ''}
-            ${meta.lat ? `<span>📍 Геопозиция сохранена</span>` : ''}
-          </div>
-        ` : ''}
-
-        <input id="album-cap" value="${esc(existingCap)}" placeholder="Подпись к фото..." class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2.5 text-sm mb-3" />
-        <button onclick="saveAlbumPhoto()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl">Сохранить на Google Диск</button>
-      `);
-    }
-
-    function saveAlbumPhoto() {
-      const caption = document.getElementById('album-cap').value.trim() || 'Наше фото';
-      const dtStr = document.getElementById('album-taken-dt')?.value;
-      const takenDate = dtStr ? new Date(dtStr) : new Date();
-      const validTakenDate = isNaN(takenDate.getTime()) ? new Date() : takenDate;
-      const meta = pendingAlbumMeta || {};
-      const file = pendingAlbumFile;
-      if (!file) return;
-
-      pendingAlbumFile = null;
-      pendingAlbumMeta = null;
-      if (pendingAlbumPreviewUrl) { URL.revokeObjectURL(pendingAlbumPreviewUrl); pendingAlbumPreviewUrl = null; }
-      closeModal();
-
-      state.uploading = true;
-      state.uploadPct = 5;
-      state.uploadLabel = state.fullResUpload ? 'Готовим полный размер...' : 'Сжимаем фото...';
-      render();
-
-      prepareImageForUpload(file, state.fullResUpload, async (base64Pure, mimeType, outW, outH) => {
-        const ext = mimeType === 'image/png' ? 'png' : 'jpg';
-        const driveName = buildDriveFileName(validTakenDate, caption, ext);
-        if (!meta.width && outW) { meta.width = outW; meta.height = outH; }
-
-        setUploadProgress(10, 'Отправка фото...');
-        const res = await driveUploadWithProgress({
-          action: 'upload',
-          base64: base64Pure,
-          mimeType,
-          fileName: driveName,
-          isPrivate: false
-        });
-
-        if (!res.ok) {
-          state.uploading = false;
-          render();
-          alert('Ошибка Google Диска: ' + res.error);
-          return;
+      await updateGames({
+        durak: {
+          deck,
+          trump,
+          hands: { me: meHand, partner: partnerHand },
+          table: [], // [{ attack: card, defend: card | null }]
+          attacker: 'me',
+          defender: 'partner',
+          winner: null
         }
-
-        setUploadProgress(96, 'Добавляем в альбом...');
-        const date_label = formatTakenLabel(validTakenDate);
-        const payload = {
-          caption,
-          date_label,
-          drive_file_id: res.fileId,
-          img_url: res.viewUrl,
-          author: myRole,
-          likes: [],
-          comments: [],
-          taken_at: validTakenDate.toISOString(),
-          meta
-        };
-
-        let ins = await sb.from('album').insert(payload);
-        if (ins.error) {
-          delete payload.taken_at;
-          delete payload.meta;
-          await sb.from('album').insert(payload);
-        }
-
-        setUploadProgress(100, 'Готово!');
-        await new Promise(r => setTimeout(r, 350));
-        state.uploading = false;
-        await reloadTable('album');
       });
     }
 
-    function resetZoom(animate = false) {
-      zoomState.scale = 1;
-      zoomState.x = 0;
-      zoomState.y = 0;
-      applyZoomTransform(animate);
+    function canBeatCard(attackCard, defendCard, trumpSuit) {
+      if (defendCard.suit === attackCard.suit) return defendCard.val > attackCard.val;
+      if (defendCard.suit === trumpSuit && attackCard.suit !== trumpSuit) return true;
+      return false;
     }
 
-    function applyZoomTransform(animate = false) {
-      const img = document.getElementById('gallery-zoom-img');
-      if (!img) return;
-      img.style.transition = animate ? 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease' : 'none';
-      img.style.transform = `translate3d(${zoomState.x}px, ${zoomState.y}px, 0) scale(${zoomState.scale})`;
-      img.style.opacity = '1';
-    }
+    async function durakPlayCard(card) {
+      const gs = state.settings?.games_state || {};
+      const d = gs.durak;
+      if (!d || d.winner) return;
 
-    function clampPan() {
-      const stage = document.getElementById('gallery-stage');
-      const w = stage ? stage.clientWidth : 380;
-      const h = stage ? stage.clientHeight : 420;
-      const maxX = Math.max(0, ((zoomState.scale - 1) * w) / 2);
-      const maxY = Math.max(0, ((zoomState.scale - 1) * h) / 2);
-      zoomState.x = Math.min(maxX, Math.max(-maxX, zoomState.x));
-      zoomState.y = Math.min(maxY, Math.max(-maxY, zoomState.y));
-    }
+      const isAttacker = d.attacker === myRole;
+      const isDefender = d.defender === myRole;
+      const myHand = d.hands?.[myRole] || [];
 
-    function handleStageTouchStart(e) {
-      if (zoomState.isAnimating) return;
-      if (e.touches.length === 2) {
-        zoomState.isPinching = true;
-        zoomState.isPanning = false;
-        zoomState.isSwiping = false;
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        zoomState.startDist = Math.hypot(dx, dy);
-        zoomState.startScale = zoomState.scale;
-        return;
-      }
-
-      if (e.touches.length === 1) {
-        const t = e.touches[0];
-        zoomState.moved = false;
-        zoomState.swipeStartX = t.clientX;
-        zoomState.swipeDragX = 0;
-        if (zoomState.scale > 1.05) {
-          zoomState.isPanning = true;
-          zoomState.isSwiping = false;
-          zoomState.startX = t.clientX - zoomState.x;
-          zoomState.startY = t.clientY - zoomState.y;
-        } else {
-          zoomState.isSwiping = state.album.length > 1;
-        }
-      }
-    }
-
-    function handleStageTouchMove(e) {
-      if (zoomState.isAnimating) return;
-      if (e.touches.length === 2 && zoomState.isPinching) {
-        e.preventDefault();
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        const dist = Math.hypot(dx, dy);
-        if (zoomState.startDist > 0) {
-          zoomState.scale = Math.min(4.5, Math.max(1, zoomState.startScale * (dist / zoomState.startDist)));
-          clampPan();
-          applyZoomTransform(false);
-        }
-        return;
-      }
-
-      if (e.touches.length === 1 && zoomState.isPanning && zoomState.scale > 1.05) {
-        e.preventDefault();
-        zoomState.moved = true;
-        zoomState.x = e.touches[0].clientX - zoomState.startX;
-        zoomState.y = e.touches[0].clientY - zoomState.startY;
-        clampPan();
-        applyZoomTransform(false);
-      } else if (e.touches.length === 1 && zoomState.isSwiping) {
-        const dx = e.touches[0].clientX - zoomState.swipeStartX;
-        if (Math.abs(dx) > 8) {
-          e.preventDefault();
-          zoomState.moved = true;
-          zoomState.swipeDragX = dx;
-          const img = document.getElementById('gallery-zoom-img');
-          if (img) {
-            img.style.transition = 'none';
-            img.style.transform = `translate3d(${dx}px, 0, 0) scale(1)`;
-            img.style.opacity = String(Math.max(0.4, 1 - Math.abs(dx) / 420));
-          }
-        }
-      }
-    }
-
-    function handleStageTouchEnd(e) {
-      if (zoomState.isPinching && e.touches.length < 2) {
-        zoomState.isPinching = false;
-        if (zoomState.scale <= 1.08) resetZoom(true);
-        return;
-      }
-
-      if (e.touches.length === 0) {
-        const wasPanning = zoomState.isPanning;
-        const dragX = zoomState.swipeDragX;
-        zoomState.isPanning = false;
-        zoomState.isSwiping = false;
-        zoomState.swipeDragX = 0;
-
-        if (!zoomState.moved) {
-          const now = Date.now();
-          if (now - zoomState.lastTap < 280) {
-            zoomState.lastTap = 0;
-            if (zoomState.scale > 1.05) {
-              resetZoom(true);
-            } else {
-              zoomState.scale = 2.5;
-              zoomState.x = 0;
-              zoomState.y = 0;
-              applyZoomTransform(true);
-            }
+      if (isAttacker) {
+        // Подкидывание: если стол пуст - любая. Если на столе есть карты - только совпадающего достоинства.
+        if (d.table.length >= 6) { alert('На столе максимум 6 карт!'); return; }
+        if (d.table.length > 0) {
+          const ranksOnTable = new Set();
+          d.table.forEach(p => {
+            ranksOnTable.add(p.attack.rank);
+            if (p.defend) ranksOnTable.add(p.defend.rank);
+          });
+          if (!ranksOnTable.has(card.rank)) {
+            alert('Можно подкидывать только карты того же достоинства, что уже на столе!');
             return;
           }
-          zoomState.lastTap = now;
         }
 
-        if (!wasPanning && zoomState.scale <= 1.05 && Math.abs(dragX) > 55 && state.album.length > 1) {
-          galleryStep(dragX > 0 ? -1 : 1);
-        } else if (!wasPanning && zoomState.scale <= 1.05 && Math.abs(dragX) > 0) {
-          resetZoom(true);
-        }
-      }
-    }
+        const nextHand = myHand.filter(c => c.id !== card.id);
+        const nextTable = [...d.table, { attack: card, defend: null }];
+        const nextHands = { ...d.hands, [myRole]: nextHand };
 
-    function handleStageWheel(e) {
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.25 : -0.25;
-      zoomState.scale = Math.min(4.5, Math.max(1, zoomState.scale + delta));
-      if (zoomState.scale <= 1.05) resetZoom(false);
-      else { clampPan(); applyZoomTransform(false); }
-    }
+        await updateGames({ durak: { ...d, table: nextTable, hands: nextHands } });
+      } else if (isDefender) {
+        // Защита: находим первую непобитую карту на столе
+        const openPairIdx = d.table.findIndex(p => p.defend === null);
+        if (openPairIdx === -1) { alert('Все карты на столе уже побиты!'); return; }
 
-    function toggleDesktopZoom() {
-      if (zoomState.scale > 1.05) resetZoom(true);
-      else { zoomState.scale = 2.3; zoomState.x = 0; zoomState.y = 0; applyZoomTransform(true); }
-    }
-
-    function openGallery(id) {
-      state.galleryPhotoId = id;
-      state.gallerySlideFrom = '';
-      state.editingCaption = false;
-      state.galleryCommentsOpen = false;
-      state.draftComment = '';
-      state.galleryToast = '';
-      zoomState.scale = 1; zoomState.x = 0; zoomState.y = 0;
-      renderGallery();
-    }
-
-    function closeGallery() {
-      state.galleryPhotoId = null;
-      state.gallerySlideFrom = '';
-      state.editingCaption = false;
-      state.galleryCommentsOpen = false;
-      state.draftComment = '';
-      document.getElementById('gallery-overlay').classList.add('hidden');
-    }
-
-    function galleryStep(dir) {
-      if (!state.album.length || zoomState.isAnimating) return;
-      const idx = state.album.findIndex(a => a.id === state.galleryPhotoId);
-      if (idx === -1) return;
-
-      zoomState.isAnimating = true;
-      const img = document.getElementById('gallery-zoom-img');
-      if (img) {
-        img.style.transition = 'transform 0.18s ease-out, opacity 0.18s ease-out';
-        img.style.transform = `translate3d(${dir > 0 ? '-85%' : '85%'}, 0, 0) scale(0.95)`;
-        img.style.opacity = '0';
-      }
-
-      setTimeout(() => {
-        const nextIdx = (idx + dir + state.album.length) % state.album.length;
-        state.galleryPhotoId = state.album[nextIdx].id;
-        state.gallerySlideFrom = dir > 0 ? '60%' : '-60%';
-        state.editingCaption = false;
-        state.draftComment = '';
-        zoomState.scale = 1; zoomState.x = 0; zoomState.y = 0;
-        zoomState.isAnimating = false;
-        renderGallery();
-      }, 170);
-    }
-
-    function renderGallery() {
-      const overlay = document.getElementById('gallery-overlay');
-      const idx = state.album.findIndex(a => a.id === state.galleryPhotoId);
-      if (idx === -1) {
-        closeGallery();
-        return;
-      }
-
-      const item = state.album[idx];
-      const likes = item.likes || [];
-      const comments = item.comments || [];
-      const iLiked = likes.includes(myRole);
-      const authorRole = item.author || 'me';
-      const authorLabel = getUserLabel(authorRole);
-      const dotBg = authorRole === 'me' ? 'bg-[#4EA4F6]' : 'bg-[#F06C6C]';
-
-      const prevCommentInput = document.getElementById('gallery-comment-input');
-      if (prevCommentInput) state.draftComment = prevCommentInput.value;
-
-      overlay.classList.remove('hidden');
-      overlay.innerHTML = `
-        <div class="px-5 safe-top pb-3 flex items-center justify-between bg-black shrink-0 z-20">
-          <button onclick="closeGallery()" class="w-9 h-9 flex items-center justify-start text-zinc-200 hover:text-white">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-          </button>
-
-          <span class="text-sm font-medium tracking-wider text-zinc-200">${idx + 1} &nbsp;из&nbsp; ${state.album.length}</span>
-
-          <button onclick="openGalleryMenu(${item.id})" class="w-9 h-9 flex items-center justify-end text-zinc-200 hover:text-white">
-            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg>
-          </button>
-        </div>
-
-        ${state.galleryToast ? `
-          <div class="mx-auto mb-1 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md text-xs font-medium text-white z-20">${esc(state.galleryToast)}</div>
-        ` : ''}
-
-        <div id="gallery-stage"
-          class="flex-1 relative flex items-center justify-center overflow-hidden bg-black touch-none select-none"
-          ontouchstart="handleStageTouchStart(event)"
-          ontouchmove="handleStageTouchMove(event)"
-          ontouchend="handleStageTouchEnd(event)"
-          onwheel="handleStageWheel(event)"
-          ondblclick="toggleDesktopZoom()">
-          ${state.album.length > 1 ? `
-            <button onclick="event.stopPropagation();galleryStep(-1)" class="hidden sm:flex absolute left-3 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 items-center justify-center text-xl">‹</button>
-            <button onclick="event.stopPropagation();galleryStep(1)" class="hidden sm:flex absolute right-3 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 items-center justify-center text-xl">›</button>
-          ` : ''}
-          ${driveImgTag(item.img_url, item.drive_file_id, 'max-h-full max-w-full object-contain select-none origin-center', 'id="gallery-zoom-img" draggable="false"')}
-        </div>
-
-        <div class="bg-black px-5 pt-3 pb-2 shrink-0 space-y-2 z-20">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="w-2.5 h-2.5 rounded-full ${dotBg} shrink-0"></span>
-              <p class="text-[11px] font-semibold tracking-[0.14em] uppercase text-zinc-300 truncate">
-                ${esc(authorLabel)} &nbsp;•&nbsp; ${esc(item.date_label)}
-              </p>
-            </div>
-            <div class="flex items-center gap-2 shrink-0">
-              <button onclick="openPhotoInfoModal(${item.id})" class="text-xs text-zinc-400 hover:text-white px-1" title="Исходные данные">ⓘ</button>
-              <button onclick="toggleEditCaption()" class="text-[11px] text-zinc-500 hover:text-[#4EA4F6]">✏️</button>
-            </div>
-          </div>
-
-          ${state.editingCaption ? `
-            <div class="flex items-center gap-2 pt-1">
-              <input id="gallery-caption-input" value="${esc(item.caption)}" onkeydown="if(event.key==='Enter') saveAlbumCaption(${item.id})" placeholder="Описание..." class="flex-1 bg-[#18181F] border border-white/15 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:border-[#4EA4F6]" />
-              <button onclick="saveAlbumCaption(${item.id})" class="bg-[#4EA4F6] text-white text-xs font-semibold px-3 py-2 rounded-xl">Ок</button>
-              <button onclick="toggleEditCaption()" class="text-xs text-zinc-400 px-1">✕</button>
-            </div>
-          ` : (item.caption && item.caption !== 'Наше фото' ? `
-            <p class="text-sm text-zinc-100 leading-snug">${esc(item.caption)}</p>
-          ` : '')}
-
-          ${likes.length ? `
-            <div class="flex items-center gap-2 text-xs text-zinc-300">
-              <span class="text-[#F06C6C]">♥</span>
-              <span>нравится: <span class="text-white">${likes.map(r => esc(getUserLabel(r))).join(', ')}</span></span>
-            </div>
-          ` : ''}
-
-          ${state.galleryCommentsOpen ? `
-            <div class="mt-2 pt-2 border-t border-white/10 space-y-2">
-              <div class="max-h-28 overflow-y-auto space-y-1.5 hide-scrollbar">
-                ${comments.map(c => `
-                  <div class="flex items-start justify-between gap-2 text-xs">
-                    <p class="leading-snug text-zinc-200">
-                      <span class="font-semibold ${c.by === 'me' ? 'text-[#4EA4F6]' : 'text-[#F06C6C]'}">${esc(getUserLabel(c.by))}:</span>
-                      ${esc(c.text)}
-                      <span class="text-[10px] text-zinc-500 ml-1">${esc(c.time)}</span>
-                    </p>
-                    ${c.by === myRole ? `<button onclick="deleteAlbumComment(${item.id}, ${c.id})" class="text-zinc-500 hover:text-rose-400 px-1 shrink-0">✕</button>` : ''}
-                  </div>
-                `).join('') || '<p class="text-[11px] text-zinc-500">Пока нет комментариев — напишите первый!</p>'}
-              </div>
-              <div class="flex items-center gap-2">
-                <input id="gallery-comment-input" value="${esc(state.draftComment)}" onkeydown="if(event.key==='Enter') addAlbumComment(${item.id})" placeholder="Написать комментарий..." class="flex-1 bg-[#18181F] border border-white/10 rounded-full px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#4EA4F6]" />
-                <button onclick="addAlbumComment(${item.id})" class="w-8 h-8 rounded-full bg-[#F06C6C] text-white flex items-center justify-center font-bold text-sm shrink-0">↑</button>
-              </div>
-            </div>
-          ` : ''}
-        </div>
-
-        <div class="bg-[#0B0B0E] border-t border-white/[0.08] px-2 pt-2.5 safe-bottom grid grid-cols-5 text-center shrink-0 z-20">
-          <button onclick="toggleAlbumLike(${item.id})" class="flex flex-col items-center gap-1 py-1 ${iLiked ? 'text-[#F06C6C]' : 'text-zinc-200'}">
-            ${iLiked
-              ? `<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`
-              : `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>`}
-            <span class="text-[10px]">Нравится</span>
-          </button>
-
-          <button onclick="sendAlbumPhotoToChat(${item.id})" class="flex flex-col items-center gap-1 py-1 text-zinc-200 active:opacity-60">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
-            <span class="text-[10px]">В чат</span>
-          </button>
-
-          <button id="gallery-save-btn" onclick="downloadAlbumPhoto(${item.id})" class="flex flex-col items-center gap-1 py-1 text-zinc-200 active:opacity-60">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 4v11"/></svg>
-            <span class="text-[10px]">Сохранить</span>
-          </button>
-
-          <button onclick="toggleGalleryComments()" class="flex flex-col items-center gap-1 py-1 ${state.galleryCommentsOpen ? 'text-[#4EA4F6]' : 'text-zinc-200'} relative">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-            <span class="text-[10px]">Комменты${comments.length ? ` (${comments.length})` : ''}</span>
-          </button>
-
-          <button onclick="deleteAlbumPhoto(${item.id}, '${esc(item.drive_file_id || '')}')" class="flex flex-col items-center gap-1 py-1 text-zinc-200 hover:text-rose-400 active:opacity-60">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-            <span class="text-[10px]">Удалить</span>
-          </button>
-        </div>
-      `;
-
-      const img = document.getElementById('gallery-zoom-img');
-      if (state.gallerySlideFrom && img) {
-        const startOffset = state.gallerySlideFrom;
-        state.gallerySlideFrom = '';
-        img.style.transition = 'none';
-        img.style.transform = `translate3d(${startOffset}, 0, 0) scale(0.96)`;
-        img.style.opacity = '0.2';
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            applyZoomTransform(true);
-          });
-        });
-      } else {
-        applyZoomTransform(false);
-      }
-    }
-
-    function openGalleryMenu(id) {
-      showModal(`
-        <div class="space-y-2 text-sm">
-          <button onclick="closeModal();openPhotoInfoModal(${id})" class="w-full py-3 rounded-2xl bg-zinc-100 dark:bg-white/5 font-medium">ℹ️ Исходные данные и дата съёмки</button>
-          <button onclick="closeModal();toggleEditCaption()" class="w-full py-3 rounded-2xl bg-zinc-100 dark:bg-white/5 font-medium">✏️ Изменить описание</button>
-          <button onclick="closeModal();toggleDesktopZoom()" class="w-full py-3 rounded-2xl bg-zinc-100 dark:bg-white/5 font-medium">🔍 Приблизить / Сбросить зум</button>
-          <button onclick="closeModal();downloadAlbumPhoto(${id})" class="w-full py-3 rounded-2xl bg-zinc-100 dark:bg-white/5 font-medium">⬇ Сохранить на телефон</button>
-        </div>
-      `);
-    }
-
-    function openPhotoInfoModal(id) {
-      const item = state.album.find(a => a.id === id);
-      if (!item) return;
-      const m = item.meta || {};
-      const takenDate = item.taken_at ? new Date(item.taken_at) : (item.created_at ? new Date(item.created_at) : new Date());
-      const dtVal = toLocalDateTimeInput(takenDate);
-
-      const camLine = m.camera ? esc(m.camera) : 'Не определена';
-      const resLine = m.width && m.height ? `${m.width} × ${m.height}` : 'Не определено';
-      const settingsParts = [];
-      if (m.fNumber) settingsParts.push(`f/${m.fNumber}`);
-      if (m.exposure) settingsParts.push(m.exposure);
-      if (m.iso) settingsParts.push(`ISO ${m.iso}`);
-      const settingsLine = settingsParts.length ? settingsParts.join(' • ') : 'Нет данных';
-
-      showModal(`
-        <h3 class="font-bold text-lg mb-4">Исходные данные фото</h3>
-        <div class="space-y-3 text-sm">
-          <div class="bg-zinc-100 dark:bg-[#0E0E13] rounded-2xl p-3.5 space-y-2 text-xs">
-            <div class="flex justify-between"><span class="text-zinc-400">Дата съёмки:</span><span class="font-medium">${esc(item.date_label)}</span></div>
-            <div class="flex justify-between"><span class="text-zinc-400">Устройство:</span><span class="font-medium">${camLine}</span></div>
-            <div class="flex justify-between"><span class="text-zinc-400">Разрешение:</span><span class="font-medium">${resLine}</span></div>
-            <div class="flex justify-between"><span class="text-zinc-400">Параметры:</span><span class="font-medium">${esc(settingsLine)}</span></div>
-            ${m.fileSizeMb ? `<div class="flex justify-between"><span class="text-zinc-400">Размер исходника:</span><span class="font-medium">${esc(m.fileSizeMb)} МБ</span></div>` : ''}
-            ${m.lat && m.lon ? `
-              <div class="pt-1 border-t border-black/5 dark:border-white/5 flex justify-between items-center">
-                <span class="text-zinc-400">Геолокация:</span>
-                <a href="https://maps.google.com/?q=${m.lat},${m.lon}" target="_blank" class="text-[#4EA4F6] font-semibold">📍 Открыть на карте ↗</a>
-              </div>
-            ` : ''}
-          </div>
-
-          <div class="pt-1 space-y-1.5">
-            <label class="text-xs text-zinc-400">Изменить дату и время съёмки</label>
-            <input id="edit-photo-dt" type="datetime-local" value="${esc(dtVal)}" class="w-full bg-zinc-100 dark:bg-[#0E0E13] border border-black/10 dark:border-white/10 rounded-xl px-3 py-2 text-sm" />
-            <button onclick="updatePhotoTakenDate(${item.id})" class="w-full bg-[#4EA4F6] text-white font-semibold py-2.5 rounded-xl mt-1">Обновить дату</button>
-          </div>
-        </div>
-      `);
-    }
-
-    async function updatePhotoTakenDate(id) {
-      const val = document.getElementById('edit-photo-dt')?.value;
-      if (!val) return;
-      const d = new Date(val);
-      if (isNaN(d.getTime())) return;
-      const date_label = formatTakenLabel(d);
-      closeModal();
-      let upd = await sb.from('album').update({ date_label, taken_at: d.toISOString() }).eq('id', id);
-      if (upd.error) {
-        await sb.from('album').update({ date_label }).eq('id', id);
-      }
-      await reloadTable('album');
-    }
-
-    function toggleGalleryComments() {
-      state.galleryCommentsOpen = !state.galleryCommentsOpen;
-      renderGallery();
-      if (state.galleryCommentsOpen) {
-        setTimeout(() => {
-          const inp = document.getElementById('gallery-comment-input');
-          if (inp) inp.focus();
-        }, 50);
-      }
-    }
-
-    async function sendAlbumPhotoToChat(id) {
-      const item = state.album.find(a => a.id === id);
-      if (!item) return;
-      const now = new Date();
-      const time_label = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-      await sb.from('messages').insert({
-        by_role: myRole,
-        text: item.caption && item.caption !== 'Наше фото' ? item.caption : '',
-        drive_file_id: item.drive_file_id,
-        img_url: item.img_url,
-        time_label
-      });
-      await reloadTable('messages');
-      state.galleryToast = 'Отправлено в чат ✓';
-      renderGallery();
-      setTimeout(() => {
-        state.galleryToast = '';
-        if (state.galleryPhotoId !== null) renderGallery();
-      }, 1800);
-    }
-
-    function toggleEditCaption() {
-      state.editingCaption = !state.editingCaption;
-      renderGallery();
-      if (state.editingCaption) {
-        const inp = document.getElementById('gallery-caption-input');
-        if (inp) inp.focus();
-      }
-    }
-
-    async function saveAlbumCaption(id) {
-      const inp = document.getElementById('gallery-caption-input');
-      const newCaption = inp ? inp.value.trim() : '';
-      if (!newCaption) return;
-      state.editingCaption = false;
-      await sb.from('album').update({ caption: newCaption }).eq('id', id);
-      await reloadTable('album');
-    }
-
-    async function toggleAlbumLike(id) {
-      const item = state.album.find(a => a.id === id);
-      if (!item) return;
-      const likes = item.likes || [];
-      const nextLikes = likes.includes(myRole)
-        ? likes.filter(r => r !== myRole)
-        : [...likes, myRole];
-      await sb.from('album').update({ likes: nextLikes }).eq('id', id);
-      await reloadTable('album');
-    }
-
-    async function addAlbumComment(id) {
-      const inp = document.getElementById('gallery-comment-input');
-      const text = inp ? inp.value.trim() : '';
-      const item = state.album.find(a => a.id === id);
-      if (!text || !item) return;
-      state.draftComment = '';
-      if (inp) inp.value = '';
-      const now = new Date();
-      const time = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-      const nextComments = [...(item.comments || []), { id: Date.now(), by: myRole, text, time }];
-      await sb.from('album').update({ comments: nextComments }).eq('id', id);
-      await reloadTable('album');
-    }
-
-    async function deleteAlbumComment(photoId, commentId) {
-      const item = state.album.find(a => a.id === photoId);
-      if (!item) return;
-      const nextComments = (item.comments || []).filter(c => c.id !== commentId);
-      await sb.from('album').update({ comments: nextComments }).eq('id', photoId);
-      await reloadTable('album');
-    }
-
-    async function downloadAlbumPhoto(id) {
-      const item = state.album.find(a => a.id === id);
-      if (!item) return;
-      const labelSpan = document.querySelector('#gallery-save-btn span');
-      if (labelSpan) labelSpan.textContent = 'Загрузка...';
-
-      try {
-        let dataUrl = item.drive_file_id ? driveImageCache[item.drive_file_id] : null;
-        if (!dataUrl && item.drive_file_id) {
-          const res = await driveApi({ action: 'getFile', fileId: item.drive_file_id });
-          if (res.ok && res.dataUrl) {
-            dataUrl = res.dataUrl;
-            driveImageCache[item.drive_file_id] = dataUrl;
-          }
-        }
-        if (!dataUrl) {
-          alert('Не удалось скачать фото с Google Диска');
+        const attackCard = d.table[openPairIdx].attack;
+        if (!canBeatCard(attackCard, card, d.trump.suit)) {
+          alert('Эта карта не бьёт карту на столе!');
           return;
         }
 
-        const blob = await (await fetch(dataUrl)).blob();
-        const ext = (blob.type || '').includes('png') ? 'png' : 'jpg';
-        const fileName = `youme_${item.id}.${ext}`;
-        const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+        const nextHand = myHand.filter(c => c.id !== card.id);
+        const nextTable = [...d.table];
+        nextTable[openPairIdx] = { ...nextTable[openPairIdx], defend: card };
+        const nextHands = { ...d.hands, [myRole]: nextHand };
 
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: item.caption || 'Фото You&Me' });
-        } else {
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = fileName;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }
-      } catch (err) {
-        if (err.name !== 'AbortError') {
-          alert('Ошибка сохранения: ' + err.message);
-        }
-      } finally {
-        const s = document.querySelector('#gallery-save-btn span');
-        if (s) s.textContent = 'Сохранить';
+        await updateGames({ durak: { ...d, table: nextTable, hands: nextHands } });
       }
     }
 
-    async function deleteAlbumPhoto(id, fileId) {
-      if (!confirm('Удалить это фото из альбома?')) return;
-      closeGallery();
-      if (fileId) driveApi({ action: 'delete', fileId });
-      await sb.from('album').delete().eq('id', id);
-      await reloadTable('album');
+    async function durakBito() {
+      const gs = state.settings?.games_state || {};
+      const d = gs.durak;
+      if (!d || d.attacker !== myRole || d.table.length === 0) return;
+      const allDefended = d.table.every(p => p.defend !== null);
+      if (!allDefended) { alert('Сначала защитник должен отбить все карты!'); return; }
+
+      // Добор до 6 карт (сначала атакующий, затем защитник)
+      const deck = [...d.deck];
+      const meHand = [...d.hands[d.attacker]];
+      const partnerHand = [...d.hands[d.defender]];
+
+      while (meHand.length < 6 && deck.length > 0) meHand.push(deck.shift());
+      while (partnerHand.length < 6 && deck.length > 0) partnerHand.push(deck.shift());
+
+      // Проверка окончания игры
+      let winner = null;
+      if (deck.length === 0) {
+        if (meHand.length === 0 && partnerHand.length === 0) winner = 'draw';
+        else if (meHand.length === 0) winner = d.attacker;
+        else if (partnerHand.length === 0) winner = d.defender;
+      }
+
+      await updateGames({
+        durak: {
+          ...d,
+          deck,
+          table: [],
+          attacker: d.defender, // Защитник отбился и теперь атакует
+          defender: d.attacker,
+          hands: { [d.attacker]: meHand, [d.defender]: partnerHand },
+          winner
+        }
+      });
+
+      if (winner) await recordGameWin('durak', winner);
     }
 
-    // --- ФАЙЛЫ ---
+    async function durakTake() {
+      const gs = state.settings?.games_state || {};
+      const d = gs.durak;
+      if (!d || d.defender !== myRole || d.table.length === 0) return;
+
+      // Все карты со стола переходят в руку защитника
+      const cardsFromTable = [];
+      d.table.forEach(p => {
+        cardsFromTable.push(p.attack);
+        if (p.defend) cardsFromTable.push(p.defend);
+      });
+
+      const deck = [...d.deck];
+      const defenderHand = [...d.hands[d.defender], ...cardsFromTable];
+      const attackerHand = [...d.hands[d.attacker]];
+
+      while (attackerHand.length < 6 && deck.length > 0) attackerHand.push(deck.shift());
+
+      let winner = null;
+      if (deck.length === 0 && attackerHand.length === 0) {
+        winner = d.attacker;
+      }
+
+      await updateGames({
+        durak: {
+          ...d,
+          deck,
+          table: [],
+          hands: { [d.attacker]: attackerHand, [d.defender]: defenderHand },
+          winner
+          // Атакующий остаётся тем же, так как защитник взял
+        }
+      });
+
+      if (winner) await recordGameWin('durak', winner);
+    }
+
+    function renderDurakGame() {
+      const gs = state.settings?.games_state || {};
+      if (!gs.durak) {
+        return `
+          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-6 text-center space-y-4">
+            <p class="text-4xl">🃏</p>
+            <h3 class="font-bold text-lg">Подкидной Дурак</h3>
+            <p class="text-xs text-zinc-400">Классическая игра на двоих в реальном времени.</p>
+            <button onclick="startDurakGame()" class="w-full bg-[#F06C6C] text-white font-semibold py-3 rounded-2xl">Раздать карты</button>
+          </div>
+        `;
+      }
+
+      const d = gs.durak;
+      const stats = getGameStats().durak || { me: 0, partner: 0 };
+      const enemyRole = myRole === 'me' ? 'partner' : 'me';
+      const myHand = d.hands?.[myRole] || [];
+      const enemyHandCount = (d.hands?.[enemyRole] || []).length;
+      const isAttacker = d.attacker === myRole;
+      const isDefender = d.defender === myRole;
+
+      return `
+        <div class="space-y-3.5">
+          <!-- Счёт -->
+          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-3 flex items-center justify-between text-xs font-semibold">
+            <span class="text-[#4EA4F6]">${esc(state.settings.me_name)}: ${stats.me || 0}</span>
+            <button onclick="startDurakGame()" class="text-zinc-400 hover:text-white">Новая раздача</button>
+            <span class="text-[#F06C6C]">${esc(state.settings.partner_name)}: ${stats.partner || 0}</span>
+          </div>
+
+          <!-- Игровой стол -->
+          <div class="bg-[#10241A] dark:bg-[#0D1C15] border border-emerald-500/30 rounded-3xl p-4 min-h-[380px] flex flex-col justify-between text-white relative shadow-inner">
+            <!-- Рука соперника (рубашки карт) -->
+            <div class="flex items-center justify-between">
+              <div class="flex -space-x-3 overflow-hidden py-1">
+                ${Array(enemyHandCount).fill(0).map(() => `
+                  <div class="w-8 h-12 rounded-lg bg-blue-900 border border-white/20 shadow-md flex items-center justify-center text-[10px] text-white/50 select-none">🂠</div>
+                `).join('')}
+              </div>
+              <span class="text-xs font-medium text-emerald-300">${esc(getUserLabel(enemyRole))} (${enemyHandCount})</span>
+            </div>
+
+            <!-- Центр стола: Колода, козырь и разыгранные карты -->
+            <div class="py-3 space-y-3">
+              <div class="flex items-center justify-between text-xs px-1 text-emerald-200">
+                <div class="flex items-center gap-2">
+                  <span class="bg-black/30 px-2 py-1 rounded-lg">Колода: ${d.deck.length}</span>
+                  <span class="bg-black/30 px-2.5 py-1 rounded-lg font-bold text-sm ${d.trump.suit === '♥' || d.trump.suit === '♦' ? 'text-rose-400' : 'text-zinc-200'}">
+                    Козырь: ${d.trump.suit} ${d.trump.rank}
+                  </span>
+                </div>
+                <span class="font-bold text-[11px] ${isAttacker ? 'text-amber-300' : 'text-sky-300'}">
+                  ${d.winner
+                    ? (d.winner === 'draw' ? 'Ничья!' : `Победил(а) ${getUserLabel(d.winner)}!`)
+                    : (isAttacker ? 'Вы атакуете ⚔️' : 'Вы защищаетесь 🛡️')}
+                </span>
+              </div>
+
+              <!-- Карты на столе -->
+              <div class="min-h-[74px] p-2 rounded-2xl bg-black/20 border border-emerald-500/20 flex flex-wrap gap-2 items-center justify-center">
+                ${d.table.map(pair => `
+                  <div class="relative w-12 h-16 shrink-0">
+                    <!-- Атакующая карта -->
+                    <div class="absolute left-0 top-0 w-11 h-15 rounded-lg bg-white text-black p-1 shadow-md border flex flex-col justify-between text-xs font-bold ${pair.attack.suit === '♥' || pair.attack.suit === '♦' ? 'text-rose-600' : 'text-black'}">
+                      <span>${pair.attack.rank}</span>
+                      <span class="text-center text-sm">${pair.attack.suit}</span>
+                    </div>
+                    <!-- Карта защиты (если побито) -->
+                    ${pair.defend ? `
+                      <div class="absolute left-2.5 top-2.5 w-11 h-15 rounded-lg bg-white text-black p-1 shadow-lg border border-black/20 flex flex-col justify-between text-xs font-bold ${pair.defend.suit === '♥' || pair.defend.suit === '♦' ? 'text-rose-600' : 'text-black'}">
+                        <span>${pair.defend.rank}</span>
+                        <span class="text-center text-sm">${pair.defend.suit}</span>
+                      </div>
+                    ` : ''}
+                  </div>
+                `).join('') || '<span class="text-xs text-emerald-400/60">Стол пуст</span>'}
+              </div>
+            </div>
+
+            <!-- Моя рука -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between text-xs px-1 text-emerald-200">
+                <span>Ваши карты:</span>
+                <div class="flex gap-2">
+                  ${isAttacker && d.table.length > 0 ? `<button onclick="durakBito()" class="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs">Бито</button>` : ''}
+                  ${isDefender && d.table.length > 0 ? `<button onclick="durakTake()" class="px-3 py-1 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs">Беру</button>` : ''}
+                </div>
+              </div>
+
+              <div class="flex gap-1.5 overflow-x-auto pb-1 hide-scrollbar">
+                ${myHand.map(card => `
+                  <button onclick="durakPlayCard(${JSON.stringify(card).replace(/"/g, '&quot;')})" class="w-12 h-16 shrink-0 rounded-xl bg-white text-black p-1.5 shadow-md active:scale-95 transition flex flex-col justify-between text-xs font-bold ${card.suit === '♥' || card.suit === '♦' ? 'text-rose-600' : 'text-black'}">
+                    <span>${card.rank}</span>
+                    <span class="text-base text-center">${card.suit}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // --- ГЛАВНАЯ СТРАНИЦА "ИГРЫ" ---
+    function renderGames() {
+      if (state.activeGame === 'truth') {
+        const gs = state.settings?.games_state || {};
+        const lvl = gs.truthLevel || 'romantic';
+        const deck = truthCards[lvl];
+        const card = deck[(gs.truthIdx || 0) % deck.length];
+        return `
+          <div class="space-y-4">
+            <div class="grid grid-cols-3 gap-1.5 bg-white dark:bg-[#16161C] p-1 rounded-xl text-xs font-semibold">
+              <button onclick="updateGames({truthLevel:'light',truthIdx:0})" class="py-2 rounded-lg ${lvl==='light' ? 'bg-zinc-900 text-white dark:bg-white/10' : 'text-zinc-400'}">Лайт</button>
+              <button onclick="updateGames({truthLevel:'romantic',truthIdx:0})" class="py-2 rounded-lg ${lvl==='romantic' ? 'bg-[#F06C6C] text-white' : 'text-zinc-400'}">Романтика</button>
+              <button onclick="updateGames({truthLevel:'hot',truthIdx:0})" class="py-2 rounded-lg ${lvl==='hot' ? 'bg-rose-600 text-white' : 'text-zinc-400'}">Горячо</button>
+            </div>
+            <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/10 rounded-3xl p-6 min-h-[220px] flex flex-col justify-between text-center">
+              <span class="text-xs font-bold uppercase tracking-wider text-[#F06C6C]">${card.type}</span>
+              <p class="text-lg font-semibold leading-relaxed my-6">${card.text}</p>
+              <span class="text-xs text-zinc-400">Обновляется у обоих</span>
+            </div>
+            <button onclick="updateGames({truthIdx:${(gs.truthIdx||0)+1}})" class="w-full bg-[#F06C6C] text-white font-semibold py-3 rounded-2xl">Следующая карточка →</button>
+          </div>
+        `;
+      }
+
+      if (state.activeGame === 'who') {
+        const gs = state.settings?.games_state || {};
+        const idx = (gs.whoIdx || 0) % whoQuestions.length;
+        const votes = gs.whoVotes || { me: null, partner: null };
+        const myVote = votes[myRole];
+        const other = myRole === 'me' ? 'partner' : 'me';
+        const both = votes.me !== null && votes.partner !== null;
+        return `
+          <div class="space-y-4">
+            <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/10 rounded-3xl p-6 text-center space-y-5">
+              <p class="text-xs text-[#4EA4F6] font-semibold uppercase">Вопрос ${idx + 1} из ${whoQuestions.length}</p>
+              <p class="text-lg font-bold">${whoQuestions[idx]}</p>
+              <div class="grid grid-cols-2 gap-3 pt-2">
+                <button onclick="voteWho('me')" class="py-3 rounded-2xl font-semibold border ${myVote==='me' ? 'bg-[#4EA4F6] border-[#4EA4F6] text-white' : 'bg-zinc-50 dark:bg-[#0B0B0F] border-black/10 dark:border-white/10'}">${esc(state.settings.me_name)}</button>
+                <button onclick="voteWho('partner')" class="py-3 rounded-2xl font-semibold border ${myVote==='partner' ? 'bg-[#F06C6C] border-[#F06C6C] text-white' : 'bg-zinc-50 dark:bg-[#0B0B0F] border-black/10 dark:border-white/10'}">${esc(state.settings.partner_name)}</button>
+              </div>
+              <p class="text-xs ${both ? 'text-emerald-500 font-semibold' : 'text-zinc-400'}">
+                ${both ? (votes.me === votes.partner ? `🎉 Совпали! ${esc(getUserLabel(votes.me))}` : `😅 ${esc(state.settings.me_name)}: ${esc(getUserLabel(votes.me))}, ${esc(state.settings.partner_name)}: ${esc(getUserLabel(votes.partner))}`) : (votes[other] !== null ? `👀 ${esc(getUserLabel(other))} уже выбрал(а)!` : 'Выберите ответ')}
+              </p>
+            </div>
+            <button onclick="updateGames({whoIdx:${idx+1}, whoVotes:{me:null,partner:null}})" class="w-full bg-white dark:bg-white/10 border border-black/10 dark:border-none font-semibold py-3 rounded-2xl">Следующий вопрос →</button>
+          </div>
+        `;
+      }
+
+      if (state.activeGame === 'wheel') {
+        const gs = state.settings?.games_state || {};
+        return `
+          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/10 rounded-3xl p-6 space-y-4 text-center">
+            <div class="text-5xl">🎡</div>
+            <div class="min-h-[72px] flex items-center justify-center bg-zinc-100 dark:bg-[#0B0B0F] rounded-2xl p-4">
+              <p class="text-sm font-semibold">${esc(gs.wheelResult || 'Нажмите «Крутить»!')}</p>
+            </div>
+            <button onclick="spinWheel()" class="w-full bg-gradient-to-r from-[#4EA4F6] to-[#F06C6C] text-white font-bold py-3 rounded-2xl">Крутить рулетку ✨</button>
+          </div>
+        `;
+      }
+
+      if (state.activeGame === 'tictactoe') return renderTicTacToeGame();
+      if (state.activeGame === 'battleship') return renderBattleshipGame();
+      if (state.activeGame === 'durak') return renderDurakGame();
+
+      // Меню выбора игр со счётом
+      const stats = getGameStats();
+      return `
+        <div class="space-y-4">
+          <!-- Табло общего счёта -->
+          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-base">🏆</span>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-400">Счёт дуэлей</h3>
+              </div>
+              <button onclick="resetGameStats()" class="text-[11px] text-zinc-500 hover:text-rose-500">Сбросить счёт</button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-center text-xs">
+              <div class="bg-zinc-100 dark:bg-[#0B0B0F] rounded-2xl p-2.5">
+                <p class="text-zinc-400 text-[10px] mb-1">Крестики</p>
+                <p class="font-extrabold text-sm"><span class="text-[#4EA4F6]">${stats.tictactoe?.me || 0}</span> : <span class="text-[#F06C6C]">${stats.tictactoe?.partner || 0}</span></p>
+              </div>
+              <div class="bg-zinc-100 dark:bg-[#0B0B0F] rounded-2xl p-2.5">
+                <p class="text-zinc-400 text-[10px] mb-1">Морской бой</p>
+                <p class="font-extrabold text-sm"><span class="text-[#4EA4F6]">${stats.battleship?.me || 0}</span> : <span class="text-[#F06C6C]">${stats.battleship?.partner || 0}</span></p>
+              </div>
+              <div class="bg-zinc-100 dark:bg-[#0B0B0F] rounded-2xl p-2.5">
+                <p class="text-zinc-400 text-[10px] mb-1">Дурак</p>
+                <p class="font-extrabold text-sm"><span class="text-[#4EA4F6]">${stats.durak?.me || 0}</span> : <span class="text-[#F06C6C]">${stats.durak?.partner || 0}</span></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Список онлайн игр -->
+          <div class="space-y-2.5">
+            <p class="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">Онлайн игры на двоих</p>
+
+            <div onclick="state.activeGame='durak';render()" class="cursor-pointer bg-gradient-to-br from-emerald-500/15 to-[#16161C] border border-emerald-500/30 rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p class="font-bold text-base">🃏 Подкидной дурак</p>
+                <p class="text-xs text-zinc-400 mt-0.5">Классическая карточная игра на двоих</p>
+              </div>
+              <span class="text-xl">→</span>
+            </div>
+
+            <div onclick="state.activeGame='battleship';render()" class="cursor-pointer bg-gradient-to-br from-[#4EA4F6]/15 to-[#16161C] border border-[#4EA4F6]/30 rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p class="font-bold text-base">🚢 Морской бой</p>
+                <p class="text-xs text-zinc-400 mt-0.5">Тактическая битва на удобной сетке 6×6</p>
+              </div>
+              <span class="text-xl">→</span>
+            </div>
+
+            <div onclick="state.activeGame='tictactoe';render()" class="cursor-pointer bg-gradient-to-br from-[#F06C6C]/15 to-[#16161C] border border-[#F06C6C]/30 rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p class="font-bold text-base">❌⭕ Крестики-нолики</p>
+                <p class="text-xs text-zinc-400 mt-0.5">Быстрые поединки с автосчётом</p>
+              </div>
+              <span class="text-xl">→</span>
+            </div>
+
+            <p class="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1 pt-2">Для свиданий и разговоров</p>
+
+            <div onclick="state.activeGame='truth';render()" class="cursor-pointer bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 flex items-center justify-between">
+              <div><p class="font-bold text-sm">🔥 Правда или Действие</p><p class="text-xs text-zinc-400">3 уровня близости</p></div>
+              <span>→</span>
+            </div>
+            <div onclick="state.activeGame='who';render()" class="cursor-pointer bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 flex items-center justify-between">
+              <div><p class="font-bold text-sm">👀 Кто из нас?</p><p class="text-xs text-zinc-400">Тайный выбор обоих</p></div>
+              <span>→</span>
+            </div>
+            <div onclick="state.activeGame='wheel';render()" class="cursor-pointer bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 flex items-center justify-between">
+              <div><p class="font-bold text-sm">🎡 Рулетка свиданий</p><p class="text-xs text-zinc-400">Случайная идея для вечера</p></div>
+              <span>→</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function closeGame() {
+      state.activeGame = null;
+      render();
+    }
+
+    async function updateGames(patch) {
+      const next = { ...(state.settings?.games_state || {}), ...patch };
+      await sb.from('couple_settings').update({ games_state: next }).eq('id', 1);
+      await loadSettings();
+      render();
+    }
+
+    async function voteWho(choice) {
+      const gs = state.settings?.games_state || {};
+      const nextVotes = { ...(gs.whoVotes || { me: null, partner: null }), [myRole]: choice };
+      await updateGames({ whoVotes: nextVotes });
+    }
+
+    async function spinWheel() {
+      const ideas = state.settings?.games_state?.wheelIdeas || [];
+      if (!ideas.length) return;
+      await updateGames({ wheelResult: ideas[Math.floor(Math.random() * ideas.length)] });
+    }
+
+    // --- ОСТАЛЬНЫЕ ФУНКЦИИ (ПЛАНЫ, ХОТЕЛКИ, КАРТЫ, КАПСУЛЫ, ОПРОСЫ) ---
+    async function deleteRow(table, id) { await sb.from(table).delete().eq('id', id); await reloadTable(table); }
+    async function toggleTask(id, done) { await sb.from('tasks').update({ done }).eq('id', id); await reloadTable('tasks'); }
+    async function toggleReserveWish(id, currentlyReserved) {
+      await sb.from('wishes').update({ reserved_by: currentlyReserved ? null : myRole }).eq('id', id);
+      await reloadTable('wishes');
+    }
+    async function toggleListItem(lid, iid) {
+      const list = state.lists.find(l => l.id === lid);
+      if (!list) return;
+      const items = (list.items || []).map(i => i.id === iid ? { ...i, done: !i.done } : i);
+      await sb.from('lists').update({ items }).eq('id', lid);
+      await reloadTable('lists');
+    }
+    async function deleteListItem(lid, iid) {
+      const list = state.lists.find(l => l.id === lid);
+      if (!list) return;
+      const items = (list.items || []).filter(i => i.id !== iid);
+      await sb.from('lists').update({ items }).eq('id', lid);
+      await reloadTable('lists');
+    }
+    async function deleteList(lid) { state.activeListId = null; await sb.from('lists').delete().eq('id', lid); await reloadTable('lists'); }
+    async function saveDailyAnswer() {
+      const val = document.getElementById('dq-input').value.trim();
+      const col = myRole === 'me' ? 'daily_answer_me' : 'daily_answer_partner';
+      await sb.from('couple_settings').update({ [col]: val }).eq('id', 1);
+      await loadSettings(); render();
+    }
+    async function votePoll(pid, idx) {
+      const p = state.polls.find(x => x.id === pid);
+      if (!p) return;
+      const votes = { ...(p.votes || { me: null, partner: null }), [myRole]: idx };
+      await sb.from('polls').update({ votes }).eq('id', pid);
+      await reloadTable('polls');
+    }
+
+    function renderCapsules() {
+      return `
+        <div class="flex justify-end"><button onclick="openAddCapsuleModal()" class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Капсула</button></div>
+        <div class="space-y-3">
+          ${state.capsules.map(c => {
+            const left = daysDiff(c.open_date);
+            const unlocked = left <= 0;
+            return `
+              <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 space-y-2">
+                <div class="flex justify-between items-center"><p class="font-bold text-sm">${esc(c.title)}</p><span class="text-xs ${unlocked ? 'text-emerald-500' : 'text-zinc-400'}">${unlocked ? '🔓 Открыто' : `🔒 ${left} дн.`}</span></div>
+                <p class="text-[11px] text-zinc-400">От: ${esc(getUserLabel(c.author))} • ${c.open_date.split('-').reverse().join('.')}</p>
+                ${unlocked ? `<p class="text-xs bg-zinc-100 dark:bg-white/5 p-3 rounded-xl">${esc(c.text)}</p>` : `<p class="text-xs text-zinc-400 italic">Скрыто до даты открытия</p>`}
+              </div>
+            `;
+          }).join('') || '<p class="text-center text-xs text-zinc-400 py-8">Создайте письмо в будущее</p>'}
+        </div>
+      `;
+    }
+
+    function renderPolls() {
+      return `
+        <div class="flex justify-end"><button onclick="openAddPollModal()" class="bg-[#4EA4F6] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Опрос</button></div>
+        <div class="space-y-3">
+          ${state.polls.map(poll => {
+            const votes = poll.votes || { me: null, partner: null };
+            const myVote = votes[myRole];
+            const other = myRole === 'me' ? 'partner' : 'me';
+            const otherVote = votes[other];
+            const both = myVote !== null && otherVote !== null;
+            return `
+              <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 space-y-3">
+                <p class="font-bold text-sm">${esc(poll.question)}</p>
+                <div class="space-y-1.5">
+                  ${(poll.options || []).map((opt, idx) => `
+                    <button onclick="votePoll(${poll.id}, ${idx})" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium border flex justify-between items-center ${myVote===idx ? 'border-[#F06C6C] bg-[#F06C6C]/15' : 'border-black/10 dark:border-white/10 bg-zinc-50 dark:bg-[#0B0B0F]'}">
+                      <span>${esc(opt)}</span>
+                      <span class="flex gap-1">
+                        ${myVote===idx ? `<span class="px-1.5 py-0.5 rounded bg-[#F06C6C] text-white text-[10px]">${esc(getUserLabel(myRole))}</span>` : ''}
+                        ${both && otherVote===idx ? `<span class="px-1.5 py-0.5 rounded bg-[#4EA4F6] text-white text-[10px]">${esc(getUserLabel(other))}</span>` : ''}
+                      </span>
+                    </button>
+                  `).join('')}
+                </div>
+                <p class="text-[11px] ${both ? 'text-emerald-500' : 'text-zinc-400'}">${both ? '✅ Оба проголосовали!' : otherVote !== null ? `👀 ${esc(getUserLabel(other))} уже выбрал(а)!` : 'Результаты откроются после ответа обоих'}</p>
+              </div>
+            `;
+          }).join('') || '<p class="text-center text-xs text-zinc-400 py-8">Создайте первый тайный опрос</p>'}
+        </div>
+      `;
+    }
+
+    function renderWishlist() {
+      const target = state.wishlistFilter;
+      const items = state.wishes.filter(w => w.owner === target);
+      return `
+        <div class="flex items-center justify-between">
+          <div class="grid grid-cols-2 bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] p-1 rounded-xl text-xs font-semibold flex-1 mr-3">
+            <button onclick="state.wishlistFilter='partner';render()" class="py-1.5 rounded-lg ${target==='partner' ? 'bg-zinc-900 text-white dark:bg-white/10' : 'text-zinc-400'}">${esc(state.settings.partner_name)}</button>
+            <button onclick="state.wishlistFilter='me';render()" class="py-1.5 rounded-lg ${target==='me' ? 'bg-zinc-900 text-white dark:bg-white/10' : 'text-zinc-400'}">${esc(state.settings.me_name)}</button>
+          </div>
+          <button onclick="openAddWishModal()" class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl shrink-0">+ Хотелка</button>
+        </div>
+        <div class="space-y-2.5">
+          ${items.map(w => {
+            const isMine = w.owner === myRole;
+            const isReserved = Boolean(w.reserved_by);
+            return `
+              <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <p class="font-semibold text-sm truncate">${esc(w.title)}</p>
+                    ${!isMine && isReserved ? '<span class="text-[10px] bg-emerald-500/15 text-emerald-500 px-2 py-0.5 rounded-full font-semibold">Занято</span>' : ''}
+                  </div>
+                  <p class="text-xs text-zinc-400 mt-1">${w.price ? formatMoney(w.price) : 'Цена не указана'}</p>
+                  ${w.link ? `<a href="${esc(w.link)}" target="_blank" class="text-[11px] text-[#4EA4F6] mt-1 inline-block">Ссылка ↗</a>` : ''}
+                </div>
+                ${!isMine ? `<button onclick="toggleReserveWish(${w.id}, ${isReserved})" class="text-xs font-semibold px-3 py-1.5 rounded-xl border ${isReserved ? 'border-white/10 text-zinc-400' : 'border-[#F06C6C]/40 bg-[#F06C6C]/15 text-[#F06C6C]'}">${isReserved ? 'Снять' : 'Подарю'}</button>` : `<button onclick="deleteRow('wishes', ${w.id})" class="text-zinc-400 hover:text-rose-500 px-2 text-xs">✕</button>`}
+              </div>
+            `;
+          }).join('') || '<p class="text-center text-xs text-zinc-400 py-8">Пока нет хотелок</p>'}
+        </div>
+      `;
+    }
+
+    function renderBudget() {
+      return `
+        <div class="flex justify-end"><button onclick="openAddPlanModal()" class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Новая цель</button></div>
+        <div class="space-y-3">
+          ${state.plans.map(p => {
+            const pct = Math.min(100, Math.round((p.current / (p.target || 1)) * 100));
+            return `
+              <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 space-y-3">
+                <div class="flex justify-between items-start">
+                  <div><p class="font-bold text-sm">${esc(p.title)}</p><p class="text-xs text-zinc-400 mt-0.5">${formatMoney(p.current)} из ${formatMoney(p.target)}</p></div>
+                  <div class="flex items-center gap-2"><span class="text-xs font-bold text-[#F06C6C]">${pct}%</span><button onclick="deleteRow('plans', ${p.id})" class="text-xs text-zinc-400">✕</button></div>
+                </div>
+                <div class="w-full h-2.5 bg-zinc-200 dark:bg-white/5 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-[#4EA4F6] to-[#F06C6C] rounded-full" style="width:${pct}%"></div></div>
+                <button onclick="openContributeModal(${p.id})" class="w-full bg-zinc-100 dark:bg-white/5 text-xs font-semibold py-2 rounded-xl">+ Пополнить</button>
+              </div>
+            `;
+          }).join('') || '<p class="text-center text-xs text-zinc-400 py-8">Добавьте первую цель</p>'}
+        </div>
+      `;
+    }
+
+    function renderCards() {
+      return `
+        <div class="flex justify-end"><button onclick="openAddCardModal()" class="bg-[#4EA4F6] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Карта</button></div>
+        <div class="grid grid-cols-2 gap-3">
+          ${state.cards.map(c => `
+            <div onclick="openCardPreview(${c.id})" class="cursor-pointer rounded-2xl p-4 text-white bg-gradient-to-br ${esc(c.color)}">
+              <p class="font-bold text-sm">${esc(c.title)}</p>
+              <p class="text-[11px] opacity-80 font-mono mt-4">${esc(c.code)}</p>
+            </div>
+          `).join('') || '<p class="col-span-2 text-center text-xs text-zinc-400 py-8">Добавьте скидочные карты</p>'}
+        </div>
+      `;
+    }
+
+    function renderQuestionOfDay() {
+      const s = state.settings;
+      const myAns = myRole === 'me' ? s.daily_answer_me : s.daily_answer_partner;
+      const otherAns = myRole === 'me' ? s.daily_answer_partner : s.daily_answer_me;
+      const both = Boolean(s.daily_answer_me && s.daily_answer_partner);
+      return `
+        <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-5 space-y-4">
+          <span class="text-xs text-[#4EA4F6] font-semibold">Вопрос дня</span>
+          <h3 class="text-lg font-bold">${esc(s.daily_question)}</h3>
+          <textarea id="dq-input" rows="3" placeholder="Ваш ответ..." class="w-full bg-zinc-100 dark:bg-[#0B0B0F] border border-black/10 dark:border-white/10 rounded-2xl p-3 text-sm">${esc(myAns)}</textarea>
+          <button onclick="saveDailyAnswer()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl">Сохранить ответ</button>
+          ${both ? `<div class="pt-2 border-t border-black/10 dark:border-white/10 space-y-2 text-xs"><p><span class="text-[#4EA4F6] font-semibold">${esc(s.me_name)}:</span> ${esc(s.daily_answer_me)}</p><p><span class="text-[#F06C6C] font-semibold">${esc(s.partner_name)}:</span> ${esc(s.daily_answer_partner)}</p></div>` : `<p class="text-xs text-zinc-400">${otherAns ? '👀 Партнёр уже ответил(а)!' : 'Ответ партнёра откроется, когда ответят оба'}</p>`}
+        </div>
+      `;
+    }
+
     function renderFiles() {
       if (!state.filesUnlocked) {
         return `
@@ -2177,265 +2248,6 @@
       if (fileId) driveApi({ action: 'delete', fileId });
       await sb.from('files').delete().eq('id', id);
       await reloadTable('files');
-    }
-
-    function renderWishlist() {
-      const target = state.wishlistFilter;
-      const items = state.wishes.filter(w => w.owner === target);
-      return `
-        <div class="flex items-center justify-between">
-          <div class="grid grid-cols-2 bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] p-1 rounded-xl text-xs font-semibold flex-1 mr-3">
-            <button onclick="state.wishlistFilter='partner';render()" class="py-1.5 rounded-lg ${target==='partner' ? 'bg-zinc-900 text-white dark:bg-white/10' : 'text-zinc-400'}">${esc(state.settings.partner_name)}</button>
-            <button onclick="state.wishlistFilter='me';render()" class="py-1.5 rounded-lg ${target==='me' ? 'bg-zinc-900 text-white dark:bg-white/10' : 'text-zinc-400'}">${esc(state.settings.me_name)}</button>
-          </div>
-          <button onclick="openAddWishModal()" class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl shrink-0">+ Хотелка</button>
-        </div>
-        <div class="space-y-2.5">
-          ${items.map(w => {
-            const isMine = w.owner === myRole;
-            const isReserved = Boolean(w.reserved_by);
-            return `
-              <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 flex items-center justify-between gap-3">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <p class="font-semibold text-sm truncate">${esc(w.title)}</p>
-                    ${!isMine && isReserved ? '<span class="text-[10px] bg-emerald-500/15 text-emerald-500 px-2 py-0.5 rounded-full font-semibold">Занято</span>' : ''}
-                  </div>
-                  <p class="text-xs text-zinc-400 mt-1">${w.price ? formatMoney(w.price) : 'Цена не указана'}</p>
-                  ${w.link ? `<a href="${esc(w.link)}" target="_blank" class="text-[11px] text-[#4EA4F6] mt-1 inline-block">Ссылка ↗</a>` : ''}
-                </div>
-                ${!isMine ? `<button onclick="toggleReserveWish(${w.id}, ${isReserved})" class="text-xs font-semibold px-3 py-1.5 rounded-xl border ${isReserved ? 'border-white/10 text-zinc-400' : 'border-[#F06C6C]/40 bg-[#F06C6C]/15 text-[#F06C6C]'}">${isReserved ? 'Снять' : 'Подарю'}</button>` : `<button onclick="deleteRow('wishes', ${w.id})" class="text-zinc-400 hover:text-rose-500 px-2 text-xs">✕</button>`}
-              </div>
-            `;
-          }).join('') || '<p class="text-center text-xs text-zinc-400 py-8">Пока нет хотелок</p>'}
-        </div>
-      `;
-    }
-
-    function renderBudget() {
-      return `
-        <div class="flex justify-end"><button onclick="openAddPlanModal()" class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Новая цель</button></div>
-        <div class="space-y-3">
-          ${state.plans.map(p => {
-            const pct = Math.min(100, Math.round((p.current / (p.target || 1)) * 100));
-            return `
-              <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 space-y-3">
-                <div class="flex justify-between items-start">
-                  <div><p class="font-bold text-sm">${esc(p.title)}</p><p class="text-xs text-zinc-400 mt-0.5">${formatMoney(p.current)} из ${formatMoney(p.target)}</p></div>
-                  <div class="flex items-center gap-2"><span class="text-xs font-bold text-[#F06C6C]">${pct}%</span><button onclick="deleteRow('plans', ${p.id})" class="text-xs text-zinc-400">✕</button></div>
-                </div>
-                <div class="w-full h-2.5 bg-zinc-200 dark:bg-white/5 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-[#4EA4F6] to-[#F06C6C] rounded-full" style="width:${pct}%"></div></div>
-                <button onclick="openContributeModal(${p.id})" class="w-full bg-zinc-100 dark:bg-white/5 text-xs font-semibold py-2 rounded-xl">+ Пополнить</button>
-              </div>
-            `;
-          }).join('') || '<p class="text-center text-xs text-zinc-400 py-8">Добавьте первую цель</p>'}
-        </div>
-      `;
-    }
-
-    function renderCards() {
-      return `
-        <div class="flex justify-end"><button onclick="openAddCardModal()" class="bg-[#4EA4F6] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Карта</button></div>
-        <div class="grid grid-cols-2 gap-3">
-          ${state.cards.map(c => `
-            <div onclick="openCardPreview(${c.id})" class="cursor-pointer rounded-2xl p-4 text-white bg-gradient-to-br ${esc(c.color)}">
-              <p class="font-bold text-sm">${esc(c.title)}</p>
-              <p class="text-[11px] opacity-80 font-mono mt-4">${esc(c.code)}</p>
-            </div>
-          `).join('') || '<p class="col-span-2 text-center text-xs text-zinc-400 py-8">Добавьте скидочные карты</p>'}
-        </div>
-      `;
-    }
-
-    function renderQuestionOfDay() {
-      const s = state.settings;
-      const myAns = myRole === 'me' ? s.daily_answer_me : s.daily_answer_partner;
-      const otherAns = myRole === 'me' ? s.daily_answer_partner : s.daily_answer_me;
-      const both = Boolean(s.daily_answer_me && s.daily_answer_partner);
-      return `
-        <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-3xl p-5 space-y-4">
-          <span class="text-xs text-[#4EA4F6] font-semibold">Вопрос дня</span>
-          <h3 class="text-lg font-bold">${esc(s.daily_question)}</h3>
-          <textarea id="dq-input" rows="3" placeholder="Ваш ответ..." class="w-full bg-zinc-100 dark:bg-[#0B0B0F] border border-black/10 dark:border-white/10 rounded-2xl p-3 text-sm">${esc(myAns)}</textarea>
-          <button onclick="saveDailyAnswer()" class="w-full bg-[#F06C6C] text-white font-semibold py-2.5 rounded-xl">Сохранить ответ</button>
-          ${both ? `<div class="pt-2 border-t border-black/10 dark:border-white/10 space-y-2 text-xs"><p><span class="text-[#4EA4F6] font-semibold">${esc(s.me_name)}:</span> ${esc(s.daily_answer_me)}</p><p><span class="text-[#F06C6C] font-semibold">${esc(s.partner_name)}:</span> ${esc(s.daily_answer_partner)}</p></div>` : `<p class="text-xs text-zinc-400">${otherAns ? '👀 Партнёр уже ответил(а)!' : 'Ответ партнёра откроется, когда ответят оба'}</p>`}
-        </div>
-      `;
-    }
-
-    function renderGames() {
-      const gs = state.settings.games_state || {};
-      if (!state.activeGame) {
-        return `
-          <div class="space-y-3">
-            <div onclick="state.activeGame='truth';render()" class="cursor-pointer bg-white dark:bg-[#16161C] border border-[#F06C6C]/30 rounded-2xl p-4 flex items-center justify-between">
-              <div><p class="font-bold text-base">🔥 Правда или Действие</p><p class="text-xs text-zinc-400 mt-1">3 уровня: Лайт, Романтика и Горячо</p></div><span class="text-xl">→</span>
-            </div>
-            <div onclick="state.activeGame='who';render()" class="cursor-pointer bg-white dark:bg-[#16161C] border border-[#4EA4F6]/30 rounded-2xl p-4 flex items-center justify-between">
-              <div><p class="font-bold text-base">👀 Кто из нас?</p><p class="text-xs text-zinc-400 mt-1">Тайный выбор обоих</p></div><span class="text-xl">→</span>
-            </div>
-            <div onclick="state.activeGame='wheel';render()" class="cursor-pointer bg-white dark:bg-[#16161C] border border-purple-500/30 rounded-2xl p-4 flex items-center justify-between">
-              <div><p class="font-bold text-base">🎡 Рулетка свиданий</p><p class="text-xs text-zinc-400 mt-1">Случайная идея для вечера вдвоём</p></div><span class="text-xl">→</span>
-            </div>
-          </div>
-        `;
-      }
-      if (state.activeGame === 'truth') {
-        const lvl = gs.truthLevel || 'romantic';
-        const deck = truthCards[lvl];
-        const card = deck[(gs.truthIdx || 0) % deck.length];
-        return `
-          <div class="space-y-4">
-            <div class="grid grid-cols-3 gap-1.5 bg-white dark:bg-[#16161C] p-1 rounded-xl text-xs font-semibold">
-              <button onclick="updateGames({truthLevel:'light',truthIdx:0})" class="py-2 rounded-lg ${lvl==='light' ? 'bg-zinc-900 text-white dark:bg-white/10' : 'text-zinc-400'}">Лайт</button>
-              <button onclick="updateGames({truthLevel:'romantic',truthIdx:0})" class="py-2 rounded-lg ${lvl==='romantic' ? 'bg-[#F06C6C] text-white' : 'text-zinc-400'}">Романтика</button>
-              <button onclick="updateGames({truthLevel:'hot',truthIdx:0})" class="py-2 rounded-lg ${lvl==='hot' ? 'bg-rose-600 text-white' : 'text-zinc-400'}">Горячо</button>
-            </div>
-            <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/10 rounded-3xl p-6 min-h-[220px] flex flex-col justify-between text-center">
-              <span class="text-xs font-bold uppercase tracking-wider text-[#F06C6C]">${card.type}</span>
-              <p class="text-lg font-semibold leading-relaxed my-6">${card.text}</p>
-              <span class="text-xs text-zinc-400">Обновляется у обоих</span>
-            </div>
-            <button onclick="updateGames({truthIdx:${(gs.truthIdx||0)+1}})" class="w-full bg-[#F06C6C] text-white font-semibold py-3 rounded-2xl">Следующая карточка →</button>
-          </div>
-        `;
-      }
-      if (state.activeGame === 'who') {
-        const idx = (gs.whoIdx || 0) % whoQuestions.length;
-        const votes = gs.whoVotes || { me: null, partner: null };
-        const myVote = votes[myRole];
-        const other = myRole === 'me' ? 'partner' : 'me';
-        const both = votes.me !== null && votes.partner !== null;
-        return `
-          <div class="space-y-4">
-            <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/10 rounded-3xl p-6 text-center space-y-5">
-              <p class="text-xs text-[#4EA4F6] font-semibold uppercase">Вопрос ${idx + 1} из ${whoQuestions.length}</p>
-              <p class="text-lg font-bold">${whoQuestions[idx]}</p>
-              <div class="grid grid-cols-2 gap-3 pt-2">
-                <button onclick="voteWho('me')" class="py-3 rounded-2xl font-semibold border ${myVote==='me' ? 'bg-[#4EA4F6] border-[#4EA4F6] text-white' : 'bg-zinc-50 dark:bg-[#0B0B0F] border-black/10 dark:border-white/10'}">${esc(state.settings.me_name)}</button>
-                <button onclick="voteWho('partner')" class="py-3 rounded-2xl font-semibold border ${myVote==='partner' ? 'bg-[#F06C6C] border-[#F06C6C] text-white' : 'bg-zinc-50 dark:bg-[#0B0B0F] border-black/10 dark:border-white/10'}">${esc(state.settings.partner_name)}</button>
-              </div>
-              <p class="text-xs ${both ? 'text-emerald-500 font-semibold' : 'text-zinc-400'}">
-                ${both ? (votes.me === votes.partner ? `🎉 Совпали! ${esc(getUserLabel(votes.me))}` : `😅 ${esc(state.settings.me_name)}: ${esc(getUserLabel(votes.me))}, ${esc(state.settings.partner_name)}: ${esc(getUserLabel(votes.partner))}`) : (votes[other] !== null ? `👀 ${esc(getUserLabel(other))} уже выбрал(а)!` : 'Выберите ответ')}
-              </p>
-            </div>
-            <button onclick="updateGames({whoIdx:${idx+1}, whoVotes:{me:null,partner:null}})" class="w-full bg-white dark:bg-white/10 border border-black/10 dark:border-none font-semibold py-3 rounded-2xl">Следующий вопрос →</button>
-          </div>
-        `;
-      }
-      if (state.activeGame === 'wheel') {
-        return `
-          <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/10 rounded-3xl p-6 space-y-4 text-center">
-            <div class="text-5xl">🎡</div>
-            <div class="min-h-[72px] flex items-center justify-center bg-zinc-100 dark:bg-[#0B0B0F] rounded-2xl p-4">
-              <p class="text-sm font-semibold">${esc(gs.wheelResult || 'Нажмите «Крутить»!')}</p>
-            </div>
-            <button onclick="spinWheel()" class="w-full bg-gradient-to-r from-[#4EA4F6] to-[#F06C6C] text-white font-bold py-3 rounded-2xl">Крутить рулетку ✨</button>
-          </div>
-        `;
-      }
-    }
-
-    function renderCapsules() {
-      return `
-        <div class="flex justify-end"><button onclick="openAddCapsuleModal()" class="bg-[#F06C6C] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Капсула</button></div>
-        <div class="space-y-3">
-          ${state.capsules.map(c => {
-            const left = daysDiff(c.open_date);
-            const unlocked = left <= 0;
-            return `
-              <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 space-y-2">
-                <div class="flex justify-between items-center"><p class="font-bold text-sm">${esc(c.title)}</p><span class="text-xs ${unlocked ? 'text-emerald-500' : 'text-zinc-400'}">${unlocked ? '🔓 Открыто' : `🔒 ${left} дн.`}</span></div>
-                <p class="text-[11px] text-zinc-400">От: ${esc(getUserLabel(c.author))} • ${c.open_date.split('-').reverse().join('.')}</p>
-                ${unlocked ? `<p class="text-xs bg-zinc-100 dark:bg-white/5 p-3 rounded-xl">${esc(c.text)}</p>` : `<p class="text-xs text-zinc-400 italic">Скрыто до даты открытия</p>`}
-              </div>
-            `;
-          }).join('') || '<p class="text-center text-xs text-zinc-400 py-8">Создайте письмо в будущее</p>'}
-        </div>
-      `;
-    }
-
-    function renderPolls() {
-      return `
-        <div class="flex justify-end"><button onclick="openAddPollModal()" class="bg-[#4EA4F6] text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Опрос</button></div>
-        <div class="space-y-3">
-          ${state.polls.map(poll => {
-            const votes = poll.votes || { me: null, partner: null };
-            const myVote = votes[myRole];
-            const other = myRole === 'me' ? 'partner' : 'me';
-            const otherVote = votes[other];
-            const both = myVote !== null && otherVote !== null;
-            return `
-              <div class="bg-white dark:bg-[#16161C] border border-black/[0.06] dark:border-white/[0.06] rounded-2xl p-4 space-y-3">
-                <p class="font-bold text-sm">${esc(poll.question)}</p>
-                <div class="space-y-1.5">
-                  ${(poll.options || []).map((opt, idx) => `
-                    <button onclick="votePoll(${poll.id}, ${idx})" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium border flex justify-between items-center ${myVote===idx ? 'border-[#F06C6C] bg-[#F06C6C]/15' : 'border-black/10 dark:border-white/10 bg-zinc-50 dark:bg-[#0B0B0F]'}">
-                      <span>${esc(opt)}</span>
-                      <span class="flex gap-1">
-                        ${myVote===idx ? `<span class="px-1.5 py-0.5 rounded bg-[#F06C6C] text-white text-[10px]">${esc(getUserLabel(myRole))}</span>` : ''}
-                        ${both && otherVote===idx ? `<span class="px-1.5 py-0.5 rounded bg-[#4EA4F6] text-white text-[10px]">${esc(getUserLabel(other))}</span>` : ''}
-                      </span>
-                    </button>
-                  `).join('')}
-                </div>
-                <p class="text-[11px] ${both ? 'text-emerald-500' : 'text-zinc-400'}">${both ? '✅ Оба проголосовали!' : otherVote !== null ? `👀 ${esc(getUserLabel(other))} уже выбрал(а)!` : 'Результаты откроются после ответа обоих'}</p>
-              </div>
-            `;
-          }).join('') || '<p class="text-center text-xs text-zinc-400 py-8">Создайте первый тайный опрос</p>'}
-        </div>
-      `;
-    }
-
-    async function deleteRow(table, id) { await sb.from(table).delete().eq('id', id); await reloadTable(table); }
-    async function toggleTask(id, done) { await sb.from('tasks').update({ done }).eq('id', id); await reloadTable('tasks'); }
-    async function toggleReserveWish(id, currentlyReserved) {
-      await sb.from('wishes').update({ reserved_by: currentlyReserved ? null : myRole }).eq('id', id);
-      await reloadTable('wishes');
-    }
-    async function toggleListItem(lid, iid) {
-      const list = state.lists.find(l => l.id === lid);
-      if (!list) return;
-      const items = (list.items || []).map(i => i.id === iid ? { ...i, done: !i.done } : i);
-      await sb.from('lists').update({ items }).eq('id', lid);
-      await reloadTable('lists');
-    }
-    async function deleteListItem(lid, iid) {
-      const list = state.lists.find(l => l.id === lid);
-      if (!list) return;
-      const items = (list.items || []).filter(i => i.id !== iid);
-      await sb.from('lists').update({ items }).eq('id', lid);
-      await reloadTable('lists');
-    }
-    async function deleteList(lid) { state.activeListId = null; await sb.from('lists').delete().eq('id', lid); await reloadTable('lists'); }
-    async function saveDailyAnswer() {
-      const val = document.getElementById('dq-input').value.trim();
-      const col = myRole === 'me' ? 'daily_answer_me' : 'daily_answer_partner';
-      await sb.from('couple_settings').update({ [col]: val }).eq('id', 1);
-      await loadSettings(); render();
-    }
-    async function updateGames(patch) {
-      const next = { ...(state.settings.games_state || {}), ...patch };
-      await sb.from('couple_settings').update({ games_state: next }).eq('id', 1);
-      await loadSettings(); render();
-    }
-    async function voteWho(choice) {
-      const gs = state.settings.games_state || {};
-      const nextVotes = { ...(gs.whoVotes || { me: null, partner: null }), [myRole]: choice };
-      await updateGames({ whoVotes: nextVotes });
-    }
-    async function spinWheel() {
-      const ideas = state.settings.games_state?.wheelIdeas || [];
-      if (!ideas.length) return;
-      await updateGames({ wheelResult: ideas[Math.floor(Math.random() * ideas.length)] });
-    }
-    function closeGame() { state.activeGame = null; render(); }
-    async function votePoll(pid, idx) {
-      const p = state.polls.find(x => x.id === pid);
-      if (!p) return;
-      const votes = { ...(p.votes || { me: null, partner: null }), [myRole]: idx };
-      await sb.from('polls').update({ votes }).eq('id', pid);
-      await reloadTable('polls');
     }
 
     function prepareImageForUpload(file, fullRes, cb) {
@@ -2627,4 +2439,3 @@
   </script>
 </body>
 </html>
-
