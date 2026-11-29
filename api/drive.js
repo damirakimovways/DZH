@@ -30,7 +30,7 @@ module.exports = async (req, res) => {
       const text = await gasRes.text();
       try {
         return res.status(200).json(JSON.parse(text));
-      } catch {
+      } catch (e) {
         const clean = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
         return res.status(500).json({ ok: false, error: `Google GET (${gasRes.status}): ${clean}` });
       }
@@ -42,4 +42,14 @@ module.exports = async (req, res) => {
       body: JSON.stringify({ ...body, secret: gasSecret })
     });
 
-    const text = awai
+    const text = await gasRes.text();
+    try {
+      return res.status(200).json(JSON.parse(text));
+    } catch (e) {
+      const clean = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+      return res.status(500).json({ ok: false, error: `Google POST (${gasRes.status}): ${clean}` });
+    }
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message || 'Server error' });
+  }
+};
